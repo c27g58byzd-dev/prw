@@ -171,7 +171,7 @@ test("V1 index.js keeps the pre-existing followup id/role fix and wires the R1 g
 
 test("V1 docs/version/locale expose daily-mode without claiming real-model/GUI verification", () => {
   const pkg = JSON.parse(read("package.json"));
-  assert.match(pkg.version, /^0\.\d+\.\d+(?:-preview\.\d+)?$/); // 0.3.0 published; 0.4.0-preview.1 in tree (unpublished)
+  assert.match(pkg.version, /^0\.\d+\.\d+(?:-preview\.\d+)?$/); // 0.3.0 published; 0.4.0-preview.2 in tree (pending beta publish)
   assert.match(pkg.description, /daily-mode/);
   assert.ok(pkg.files.includes("skills") && pkg.scripts.test === "node --test test/*.test.mjs");
   const readme = read("README.md");

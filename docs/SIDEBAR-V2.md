@@ -65,12 +65,13 @@
 - 真实模型对新增指示（intake/go、demo-first、免责声明、看门狗托管）的遵从率未实测。
 
 
-## v2.2 预览版契约（0.4.0-preview.1，未发布）
+## v2.2 预览版契约（0.4.0-preview.2，本轮待发 beta）
 
-- 版本：npm 最新已发布 dsh-prw@0.3.0；本树 0.4.0-preview.1 未发布。
+- 版本：npm 最新已发布 dsh-prw@0.3.0；本树 0.4.0-preview.2 本轮将发布到 beta（latest 仍为 0.3.0；上一预览发布记录见 CHANGELOG）。
 - auto-advance.json 增 runtime：`{lastCheckAt,lastCheckResult:"normal|injected|rate_limited|error"|null,nextCheckAt,lastHeartbeatResult,heartbeatLogAt,lastError:{at,taskId,reason:"stale|rate_limited|error"}|null,lastFiredAt:{at,taskId,sessionId}|null,recent:[{at,result,taskId?}](≤10)}`；缺省/损坏逐字段清洗为空；写 enabled 保留 runtime；GET/POST /auto-advance 返回安全 runtime（lastFiredAt 去 sessionId）。禁用/停表 nextCheckAt=null；start 才设；正常 tick 不清 lastError；normal 不调用 followup/onWatchdogAnomaly；injected 保留 onWatchdogAnomaly。
 - 看门狗日志独立 `$DSH_HOME/prw/watchdog-log.jsonl`（结果 normal/injected/rate_limited/error/switch；normal 30min 或结果变化节流；读 200、裁剪 500），**不写任务 PROJECT-LOG**；stale 活动=max(status/execution-plan mtime, PROJECT-LOG 非 watchdog 可解析 ts 最大值)，无则 0 绝不用 mtime 兜底。`GET /task` 返回该任务 watchdogLog 最近 50。
 - `POST /api/prw-progress/log` 接受可选 `data`（普通对象、JSON ≤8192 字符、经 redactSecrets）；run-record 约定 `{kind:"run-record",runType,result,summary,detail,files[]}`。client `deriveRunRecords(logs, runtime, watchdogLog)` 合并任务 run-record / watchdogLog / runtime 合成条目（按 ts+type+result+summary+taskId 去重，≤100，新→旧）。
 - 模型例外：`GET /models?sessionId=` → `{ok,rootKey,writable,allowed[],allowedStatus:"ok|disabled|unavailable",roles:{PM:{pin,state:"default|manual|unavailable"},Review,WH},lead:{readonly:true,route:null,note},free:{state:"unavailable",enabled:false,reason}}`；`POST /models {sessionId,role,route:"default"|{provider,model}}` 仅 live PRW 根可写（agents.get→subagents.rootOf；root.id===header.id 且 prw-lead）；额外 scope 字段忽略；role 仅 PM/Review/WH（Lead/未知 → 400 model_role_invalid）；route 不合规 400 model_route_invalid；不在实时 `subagentModelSelection.allowedRoutes()` → 400 model_not_allowed；子会话 GET writable:false、POST 403 model_scope_unavailable。内存 per-root（globalThis Symbol 共享单例），本次运行，重启回默认。prw_delegate 仅手动 pin 且白名单通过时向 startActivation 传 agentOptions:{provider,model}，默认不传。
 - 免费 PRW 预览：`POST /free-prw enabled:true` → HTTP 200 `{ok:false,code:"free_detector_unavailable",error}`，不改 status.freePrw；enabled:false 写 false。无任何免费扫描/检测/自动分配（P2）。
 - 产出与检查：`status.outputChecks.items` 结构化（group:outputs|verified|unverified|boundaries,title,kind,state,at,detail）；旧 outputs/verified/unverified/boundaries 字符串数组自动降级短标题；每组 Unshown>5 → “还有 N 条”；详情只在后台/运行记录/报告文件。
+- 留言板底部社区卡片（0.4.0-preview.2）：`renderBoardPage` 在「自动过滤记录」details 之后渲染可见卡片——标题「QQ 用户群」+「群号 799310080 · 自愿加入」、加入说明、敏感信息提示、120px 二维码（`client.js` 内嵌 data URL，离线可用）；只展示标题与群号 799310080；不进入同意门/条款/自动反馈，不改留言板数据/API/存储/权限。

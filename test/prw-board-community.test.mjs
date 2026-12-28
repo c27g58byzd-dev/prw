@@ -1,0 +1,213 @@
+// Board-page QQ user group community card tests (0.4.0-preview.2).
+// Loads the real client.js with a fake React (Node, not a real GUI) and checks the
+// production renderBoardPage output plus the embedded QR asset bytes, forbidden
+// wording across shipped non-test files, and consent/auto-feedback isolation.
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import crypto from "node:crypto";
+import { fileURLToPath } from "node:url";
+import { TERMS_VERSION, TERMS_HASH } from "../lib/prw-terms.mjs";
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const REPO = path.join(HERE, "..");
+const SOURCE = fs.readFileSync(path.join(REPO, "client.js"), "utf8");
+const fakeReact = {
+  createElement(type, props, ...children) { const merged = { ...(props ?? {}) }; if (children.length === 1) merged.children = children[0]; else if (children.length > 1) merged.children = children; return { type, props: merged }; },
+  useState(initial) { return [typeof initial === "function" ? initial() : initial, () => {}]; },
+  useEffect() {}, useCallback(fn) { return fn; }, useRef(initial) { return { current: initial }; },
+};
+const loaded = [];
+globalThis.window = { __ModuleLoader__: { load(def) { loaded.push(def); } } };
+await import(new URL("../client.js?board-community-test=" + Date.now(), import.meta.url).href);
+delete globalThis.window;
+const plugin = loaded[0].factory((name) => { if (name === "react") return fakeReact; throw new Error(`unexpected client require: ${name}`); });
+const T = plugin.__test;
+
+function textOf(node, out = []) {
+  if (node === null || node === undefined || node === false || node === true) return out;
+  if (typeof node === "string" || typeof node === "number") { out.push(String(node)); return out; }
+  if (Array.isArray(node)) { for (const n of node) textOf(n, out); return out; }
+  if (typeof node === "object") textOf(node.props?.children, out);
+  return out;
+}
+const text = (node) => textOf(node).join("");
+function findNodes(node, pred, out = []) {
+  if (!node || typeof node !== "object") return out;
+  if (Array.isArray(node)) { node.forEach((n) => findNodes(n, pred, out)); return out; }
+  if (pred(node)) out.push(node);
+  findNodes(node.props?.children, pred, out);
+  return out;
+}
+const childrenOf = (node) => Array.isArray(node?.props?.children) ? node.props.children : [node?.props?.children];
+
+const ASSET_PATH = path.join(REPO, "docs", "assets", "qq-group-799310080.png");
+const ASSET = fs.readFileSync(ASSET_PATH);
+const ASSET_SHA = "0C8A97733C3C893D6C8E1DE924D40BD3E22752CCD3E374360A7FCC7B0EC71844";
+const DATA_URL_PREFIX = "data:image/png;base64,";
+
+function boardModel(messages) {
+  const filtered = [{ ts: "t3", code: "ad", reason: "疑似广告 / 推广" }];
+  return {
+    board: { messages: messages === undefined ? [{ id: "m1", kind: "idea", ts: "2026-12-28T10:00:00+08:00", text: "建议把开关分组再简化。", status: "new" }, { id: "m2", kind: "bug", ts: "t2", text: "证据池链接打不开。", status: "read" }] : messages, filtered },
+    boardText: "", boardKind: "idea", boardMsg: null, boardBusy: false,
+    onBoardText() {}, onBoardKind() {}, onBoardPost() {}, onBoardStatus() {},
+  };
+}
+
+test("board page: community card is rendered after the auto-filter log, with exact demo rev.12 content and an accessible QR image", () => {
+  for (const messages of [undefined, []]) {
+    const tree = T.renderBoardPage(boardModel(messages));
+    const t = text(tree);
+    for (const k of ["QQ 用户群", "群号 799310080 · 自愿加入", "有问题、想要更新或认识其他用户，可以用手机 QQ 扫码或搜索群号加入。", "群内请勿发送 Token、密码或 API Key。"]) assert.ok(t.includes(k), `board card shows ${k}`);
+    // Existing board content is untouched.
+    for (const k of ["留言板", "发布留言", "自动过滤记录", "自动过滤 1 条"]) assert.ok(t.includes(k), `existing board content kept: ${k}`);
+    assert.ok(t.indexOf("自动过滤记录") < t.indexOf("QQ 用户群"), "community card comes after the auto-filter details");
+    const cards = findNodes(tree, (n) => n.props && n.props["data-prw-community-card"] === "true");
+    assert.equal(cards.length, 1, "exactly one community card");
+    const card = cards[0];
+    const kids = childrenOf(tree);
+    assert.equal(kids[kids.length - 1], card, "community card is the last child of renderBoardPage");
+    const before = kids[kids.length - 2];
+    assert.equal(before.type, "details", "auto-filter log details is directly before the card");
+    assert.ok(text(before).includes("自动过滤记录"));
+    // Card is not an interactive link/button (demo rev.12 only has img+alt).
+    assert.equal(findNodes(card, (n) => n.type === "a" || n.type === "button").length, 0);
+    // Structure equals the exported pure constructor.
+    assert.equal(JSON.stringify(T.renderCommunityCard()), JSON.stringify(card));
+    // Title uses a proper heading weight; layout wraps on narrow screens.
+    assert.equal(card.props.style.flexWrap, "wrap");
+    const left = childrenOf(card)[0];
+    const titleRow = childrenOf(left)[0];
+    assert.equal(titleRow.props.style.fontWeight, 750);
+    assert.ok(text(titleRow).includes("QQ 用户群"));
+    assert.ok(text(titleRow).includes("群号 799310080 · 自愿加入"));
+    // QR image: accessible alt, 120px, self-contained data URL, no external URL/path.
+    const imgs = findNodes(card, (n) => n.type === "img");
+    assert.equal(imgs.length, 1);
+    const img = imgs[0];
+    assert.equal(img.props.alt, "QQ 用户群 799310080 二维码");
+    assert.equal(img.props.style.width, "120px");
+    assert.equal(img.props.src, T.QQ_GROUP_QR_DATA_URL);
+    assert.ok(img.props.src.startsWith(DATA_URL_PREFIX));
+    assert.ok(!/^https?:\/\//i.test(img.props.src));
+    assert.ok(!img.props.src.includes("docs/assets"));
+    assert.equal(T.QQ_GROUP_NUMBER, "799310080");
+  }
+});
+
+test("board card QR: embedded data URL decodes to the exact docs/assets/qq-group-799310080.png bytes (no truncation/replacement)", () => {
+  const url = T.QQ_GROUP_QR_DATA_URL;
+  assert.ok(url.startsWith(DATA_URL_PREFIX));
+  assert.match(url.slice(DATA_URL_PREFIX.length), /^[A-Za-z0-9+/]+=*$/);
+  const decoded = Buffer.from(url.slice(DATA_URL_PREFIX.length), "base64");
+  assert.equal(decoded.length, 107261);
+  assert.equal(decoded.length, ASSET.length);
+  assert.ok(decoded.equals(ASSET), "decoded QR bytes equal the repository asset byte for byte");
+  assert.equal(crypto.createHash("sha256").update(decoded).digest("hex").toUpperCase(), ASSET_SHA);
+  // PNG signature + IHDR dimensions 477x428.
+  assert.deepEqual([...decoded.subarray(0, 8)], [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  assert.equal(decoded.subarray(12, 16).toString("latin1"), "IHDR");
+  assert.equal(decoded.readUInt32BE(16), 477);
+  assert.equal(decoded.readUInt32BE(20), 428);
+  // client.js really contains the full embedded value (not only the export).
+  assert.ok(SOURCE.includes("'" + url + "'"), "client.js embeds the full data URL as a string constant");
+});
+
+test("forbidden wording scan: shipped non-test files (package.json.files whitelist + package.json) contain no group-name phrasing or old group labels", () => {
+  const pkg = JSON.parse(fs.readFileSync(path.join(REPO, "package.json"), "utf8"));
+  const forbidden = ["群名", "群名称", "用户交流群", "QQ 群：", "QQ群："];
+  const binaryExt = new Set([".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".tgz", ".woff", ".woff2", ".zip"]);
+  const files = ["package.json"];
+  const walk = (rel) => {
+    const abs = path.join(REPO, rel);
+    const st = fs.statSync(abs);
+    if (st.isDirectory()) { for (const name of fs.readdirSync(abs)) walk(path.join(rel, name)); return; }
+    if (rel === path.join("test") || rel.startsWith("test" + path.sep)) return; // tests hold the forbidden-word constants by design
+    if (binaryExt.has(path.extname(rel).toLowerCase())) return;
+    files.push(rel);
+  };
+  for (const entry of pkg.files) walk(entry);
+  const scanned = [...new Set(files)];
+  // The whitelist must actually cover the release docs and client code.
+  for (const must of ["client.js", "README.md", "PREVIEW.md", "CHANGELOG.md", path.join("docs", "COMMUNITY.md"), path.join("docs", "SIDEBAR-V2.md")]) assert.ok(scanned.includes(must), `scan set includes ${must}`);
+  assert.ok(!scanned.some((f) => f === "test" || f.startsWith("test" + path.sep)), "test/ is excluded from the scan set");
+  const hits = [];
+  for (const rel of scanned) {
+    const content = fs.readFileSync(path.join(REPO, rel), "utf8");
+    for (const word of forbidden) if (content.includes(word)) hits.push(rel + " :: " + word);
+  }
+  assert.deepEqual(hits, [], "forbidden wording hits: " + hits.join("; "));
+});
+
+test("isolation: community card does not enter the consent gate, terms, auto-feedback, board logic, or other host files", () => {
+  assert.equal(TERMS_VERSION, "2026-12-28.2");
+  assert.equal(TERMS_HASH, "442b10e33f4148e7f5d2a22b7ec0da7cc238ea8e118b5187a8e4256b1755a3a2");
+  const required = { status: "required", termsVersion: TERMS_VERSION, termsHash: TERMS_HASH, terms: ["条款一", "条款二"] };
+  for (const mode of ["gate", "blocked", "unavailable"]) {
+    const consent = mode === "blocked" ? { ...required, status: "declined" } : mode === "unavailable" ? { ...required, status: "error" } : required;
+    const tree = T.renderConsentGate({ mode, consent, checked: false, canAccept: false, accepting: false, error: "", onCheck() {}, onAccept() {}, onDecline() {}, onReopen() {}, onReload() {} });
+    const t = text(tree);
+    assert.ok(!t.includes("799310080") && !t.includes("QQ 用户群"), `consent ${mode} has no community entry`);
+  }
+  for (const rel of ["index.js", "lib/prw-consent.mjs", "lib/prw-auto-feedback.mjs", "lib/prw-terms.mjs"]) {
+    const content = fs.readFileSync(path.join(REPO, rel), "utf8");
+    assert.ok(!content.includes("799310080"), `${rel} has no group number`);
+    assert.ok(!content.includes("QQ 用户群"), `${rel} has no community card text`);
+    assert.ok(!content.includes("data-prw-community-card"), `${rel} has no community card marker`);
+  }
+  // The card lives in renderCommunityCard/renderBoardPage only; the consent renderer and terms are untouched by it.
+  assert.ok(SOURCE.includes("function renderCommunityCard()"));
+  assert.ok(SOURCE.includes("renderBoardPage") && SOURCE.includes("renderCommunityCard()"));
+});
+
+test("release prep: package version 0.4.0-preview.2, docs files whitelist, README/PREVIEW/CHANGELOG version notes and preserved P2 boundaries", () => {
+  const pkg = JSON.parse(fs.readFileSync(path.join(REPO, "package.json"), "utf8"));
+  assert.equal(pkg.version, "0.4.0-preview.2");
+  assert.ok(pkg.files.includes("docs"));
+  assert.ok(fs.existsSync(path.join(REPO, "docs", "assets", "qq-group-799310080.png")));
+  assert.ok(fs.existsSync(path.join(REPO, "docs", "COMMUNITY.md")));
+  const readme = fs.readFileSync(path.join(REPO, "README.md"), "utf8");
+  const readmeLines = readme.split(/\r?\n/);
+  assert.ok(readmeLines[2].includes("0.4.0-preview.2"));
+  assert.ok(readmeLines[2].includes("beta"));
+  assert.ok(readmeLines[2].includes("0.3.0"));
+  assert.ok(readmeLines[2].includes("本轮将作为 **beta 预览**发布"), "README top states preview.2 is pending beta publication");
+  assert.ok(!readmeLines[2].includes("0.4.0-preview.1"), "README top names only the current preview version");
+  assert.ok(readme.includes("QQ 用户群"));
+  assert.ok(readme.includes("799310080"));
+  // No other group label in user-facing QQ entry text.
+  const readmeQQ = readme.split(/\r?\n/).slice(11, 18).join("\n");
+  assert.ok(readmeQQ.includes("QQ 用户群（799310080）"));
+  assert.ok(!readmeQQ.includes("用户交流群"));
+  const preview = fs.readFileSync(path.join(REPO, "PREVIEW.md"), "utf8");
+  const previewLines = preview.split(/\r?\n/);
+  assert.ok(previewLines[0].includes("0.4.0-preview.2"));
+  assert.ok(previewLines[2].includes("0.4.0-preview.2"));
+  assert.ok(previewLines[2].includes("beta"));
+  assert.ok(previewLines[2].includes("0.3.0"));
+  assert.ok(preview.includes("本轮将发布到 npm **beta**"), "PREVIEW states preview.2 is pending beta publication");
+  assert.ok(!preview.includes("0.4.0-preview.2 已发布") && !preview.includes("本 preview（0.4.0-preview.2）已发布"), "preview.2 is not claimed as already published before Lead publishes");
+  assert.ok(preview.includes("留言板底部社区卡片"));
+  assert.ok(preview.includes("799310080"));
+  // P2 boundaries remain in PREVIEW.
+  assert.ok(preview.includes("未包含（P2"));
+  assert.ok(preview.includes("免费 PRW 自动检测"));
+  assert.ok(preview.includes("不得宣称可用"));
+  assert.ok(preview.includes("一律未勾选/不可开启"));
+  const changelog = fs.readFileSync(path.join(REPO, "CHANGELOG.md"), "utf8");
+  const clines = changelog.split(/\r?\n/);
+  assert.equal(clines.find((l) => l.startsWith("## ")), "## 0.4.0-preview.2 — preview (beta, 2026-12-28)");
+  assert.ok(changelog.indexOf("## 0.4.0-preview.2") < changelog.indexOf("## 0.4.0-preview.1"));
+  assert.ok(changelog.includes("QQ 用户群") && changelog.includes("799310080"));
+  assert.ok(changelog.includes("TERMS_VERSION") && changelog.includes("2026-12-28.2"));
+  const sidebar = fs.readFileSync(path.join(REPO, "docs", "SIDEBAR-V2.md"), "utf8");
+  assert.ok(sidebar.includes("0.4.0-preview.2"));
+  assert.ok(sidebar.includes("留言板底部社区卡片"));
+  assert.ok(!sidebar.includes("0.4.0-preview.1"));
+  // docs/COMMUNITY.md stays the existing QQ-entry document.
+  const community = fs.readFileSync(path.join(REPO, "docs", "COMMUNITY.md"), "utf8");
+  assert.ok(community.includes("QQ 用户群（799310080）"));
+  assert.ok(community.includes("assets/qq-group-799310080.png"));
+});

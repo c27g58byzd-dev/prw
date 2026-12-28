@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.0-preview.2 — preview (beta, 2026-12-28)
+
+- Board page community card: visible card at the bottom of the board page after the auto-filter log (`renderBoardPage`), title 「QQ 用户群」 with meta 「群号 799310080 · 自愿加入」, join instructions and the sensitive-info reminder; 120px QR embedded as a base64 data URL inside `client.js` (offline in the browser, no external URL and no runtime file read).
+- Only the 「QQ 用户群」 title and group number 799310080 are shown; README and `docs/COMMUNITY.md` already carry the group entry (QR asset `docs/assets/qq-group-799310080.png`).
+- Does NOT change the consent gate/terms (`TERMS_VERSION` 2026-12-28.2 / `TERMS_HASH` 442b10e3…a3a2 unchanged, no re-consent), auto-feedback issue content, board data/API/storage/permissions, or the P2 boundary (free auto-detection / 300s fast check / auto assignment / route observation still not shipped; the free PRW switch remains unavailable). Prepared for npm beta publication by Lead (latest stays 0.3.0).
+
 ## 0.4.0-preview.1 — preview (published to npm beta, 2026-12-28)
 
 - Settings page simplification per SETTINGS-PLAN-FROZEN (3 switches, compact auto-advance status, counts-only upload + retry only when needed, 7 prefs folded, 3 fixed-rule sentences, manual feedback folded, backstage with run log/upload diagnostics/log form/Review rules; planned groups removed).
