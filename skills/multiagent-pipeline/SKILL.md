@@ -98,6 +98,8 @@ description: "PRW v0.8 自驱精简流程：固定先红蓝规划（不走 PRW�
 
 ## 7. 模型选择与免费模型检测（2026-12-26 用户定）
 
+> **预览版收窄（2026-12-28，优先于本节旧文）**：0.4.0-preview 未交付免费自动检测/300s 快检/自动免费分配/路由观测；默认/关闭零扫描，`/free-prw enabled:true` 明确拒绝且不写 status、不授予 verified、不宣称免费。旧“每次免费派发前必须重验 / 每次调用前扫描 / 看门狗持续监测免费列表 / 全员免费 / 非免费手动 pin 阻止开启”**不再作为当前行为依据**；手动 pin 优先、Lead 不自动切/不保证免费、默认 ≠ 免费可能收费；后续策略见 §14（P2 方向未生效）。
+
 **时点**：圆桌临近结束/冻结后 → PRW 正式启动前，必须做一次**免费模型检测与选择**；PRW 启动后每次向免费模型派发前也重新验证仍免费且可用（不沿用旧缓存/旧路由）。
 
 - **扫描**：只读官方/配置的模型目录和可用性（免费规则如输入/输出价格均为 0）；记录时间+08:00、来源、原始快照/哈希、免费模型 ID、上下文/工具/推理/地区/训练限制。扫描本身不用付费模型。
@@ -179,3 +181,10 @@ description: "PRW v0.8 自驱精简流程：固定先红蓝规划（不走 PRW�
 - PRW 看门狗由 dsh-prw 插件唯一持有与调度（不创建宿主 Schedule 行）；Lead/其他角色不得为看门狗调用 `schedule_create`/`schedule_edit` 或自建定时。
 - 旧条目只按原创建者显式交出的具体 id 交接；不按 title/prompt/target/节奏扫描或猜；普通用户 Schedule（即使在同一 PRW 会话、300 秒、标题含看门狗）一律不动。
 - 自动推进关：停止新巡检/新注入；已注入不撤回；重开不补跑。
+
+## 14. 对话简报与运行记录（2026-12-28 用户定）
+
+- 阶段通过/未通过/阻塞、Review/WH 结论：只向用户发 1 句简报（结论 + 关键分数/数字 + 入口“设置 → 后台细节 → 运行记录”）；需要用户决策的事项单独点名；不在聊天逐条展开长清单/评分维度/证据。详细报告、评分维度、问题清单、证据写文件，并写一条 run-record 日志：`POST /api/prw-progress/log` 或 `prw-progress log <dir> --actor … --type … --message … --evidence … --data '<json>'`，`data:{kind:"run-record",runType:"阶段门|Review|WH|决策|自检|阶段|开关",result,summary,detail,files:[…]}`（≤8192 字符）。
+- 正常看门狗心跳不进入对话；只写插件状态（$DSH_HOME/prw/auto-advance.json runtime）与节流日志（$DSH_HOME/prw/watchdog-log.jsonl，30 分钟/结果变化）；真正异常才注入内部工作提示 source prw-watchdog（不上报普通用户消息）。
+- 免费 PRW（预览版边界，收窄旧 §7/AGENTS）：默认/关闭零扫描；**本 0.4.0-preview 未交付免费自动检测/300s 快检/自动免费分配/路由观测**：/free-prw enabled:true 明确返回 ok:false free_detector_unavailable，不写 status.freePrw、不授予 verified、不宣称免费。后续 P2 方向（未生效，不得据此声称已可用）：开启一次完整检测；全子角色实际/有效已验证免费且 Lead 收费仍静默不扫描；任一子角色实际/有效付费/默认/未验证且免费开→插件本地脚本每 300s 快检（不授 verified、不替换手动 pin）；手动改选/显式重验/自动默认角色候选→完整复验；全回验证免费停；关闭/重启停；Lead 不计触发。手动优先；手动非合格 pin 允许共存仅触发降级（P2）。
+- 模型选择（P1）：仅 PM/Review/WH 可手动钉选（内存 per-root、本次运行、重启回默认）；Lead 始终由 DSH 原生选择器管理，PRW 不写/不自动切/不保证免费；默认 = 不传 agentOptions（按 DSH 原生默认/继承，defaultModel 可覆盖），默认≠免费可能收费；手动 pin 保存前/派发前按实时 allowedModels 校验；失效即阻止新派发，不静默改默认。

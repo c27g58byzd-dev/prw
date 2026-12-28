@@ -61,12 +61,18 @@ async function makeEnv() {
   fs.writeFileSync(path.join(taskDir, "EVIDENCE-MANIFEST.json"), JSON.stringify({ schemaVersion: 1, items: [{ id: "ev-plan", kind: "file", scope: "task", path: "PLAN.md", label: "方案", summary: "方案摘要" }] }), "utf8");
   const prwHome = path.join(root, "prw-home");
   fs.mkdirSync(prwHome, { recursive: true });
-  const sessions = new Map([["sess-ok", { ws }], ["sess-null", { ws: null }]]);
+  const sessions = new Map([["sess-ok", { ws }], ["sess-null", { ws: null }], ["sess-child", { ws }], ["sess-daily", { ws }]]);
   const gh = makeGitHub();
   let tokenCalls = 0;
   const nowT = { t: Date.now() };
   const h = makeHost({ sessions, gh, tokenSpy: () => { tokenCalls++; } });
   h.timers = [];
+  const prwRootAgent = { id: "sess-ok", session: { header: { id: "sess-ok", agentPreset: "prw-lead" } } };
+  const prwChildAgent = { id: "sess-child", parentSession: "sess-ok", session: { header: { id: "sess-child", parentSession: "sess-ok", agentPreset: "prw-lead" } } };
+  const dailyAgent = { id: "sess-daily", session: { header: { id: "sess-daily", agentPreset: "daily-mode" } } };
+  h.services.agents = { get: (id) => ({ "sess-ok": prwRootAgent, "sess-child": prwChildAgent, "sess-daily": dailyAgent })[id] };
+  h.services.subagents = { rootOf: (a) => a === prwChildAgent ? prwRootAgent : a };
+  h.services.subagentModelSelection = { allowedRoutes: () => [{ provider: "provA", model: "fast-1" }] };
   const { apply } = await import("../index.js");
   apply(h.ctx, {
     prwHome, fetchImpl: gh.fetchImpl, tokenProvider: () => { tokenCalls++; return { token: TOKEN, source: "desktop-token" }; }, now: () => nowT.t,
@@ -138,7 +144,10 @@ test("after accept: routes work; evidence page strict session binding; workspace
   r = await e.request("GET", "/api/prw-progress/task?id=demo&sessionId=sess-ok");
   assert.equal(r.status, 200); assert.equal(r.body.execution.schemaVersion, 1); assert.equal(r.body.status.watchSessionId, "sess-ok");
   r = await e.request("POST", "/api/prw-progress/free-prw", { sessionId: "sess-ok", id: "demo", enabled: true });
-  assert.equal(r.status, 200); assert.equal(JSON.parse(fs.readFileSync(path.join(e.taskDir, "status.json"), "utf8")).freePrw, true);
+  // Preview P1: free PRW automatic detection/routing is NOT shipped: enabling is refused explicitly and never sets status.freePrw=true.
+  assert.equal(r.status, 200); assert.equal(r.body.ok, false); assert.equal(r.body.code, "free_detector_unavailable"); assert.equal(JSON.parse(fs.readFileSync(path.join(e.taskDir, "status.json"), "utf8")).freePrw === true, false);
+  r = await e.request("POST", "/api/prw-progress/free-prw", { sessionId: "sess-ok", id: "demo", enabled: false });
+  assert.equal(r.status, 200); assert.equal(r.body.ok, true); assert.equal(JSON.parse(fs.readFileSync(path.join(e.taskDir, "status.json"), "utf8")).freePrw, false);
   // evidence: strict sessionId
   for (const qs of ["", "?sessionId=&id=demo", "?sessionId=unknown&id=demo", "?sessionId=sess-null&id=demo"]) {
     const res = await e.request("GET", "/api/prw-progress/evidence" + qs);
@@ -317,4 +326,37 @@ test("unconsented listeners have no side effects; after accept, pre-consent agen
   assert.equal((await e.request("POST", "/api/prw-progress/board", null)).status, 403, "null board body -> missing strict sessionId -> 403 (still a client error, no host-error report)");
   await new Promise(r => setTimeout(r, 30));
   assert.equal(e.gh.posts, before, "null/oversized bodies never create host-error feedback issues");
+});
+
+test("/models + /log data (P1 preview): live root writable; allowedRoutes whitelist negative; child/daily/non-PRW reject; extra scope ignored; free unavailable; data stored/redacted, invalid/oversize 400 no host-error issues", async () => {
+  const e = await makeEnv();
+  await e.request("POST", "/api/prw-progress/consent", { action: "accept", version: TERMS_VERSION, hash: TERMS_HASH, checkbox: true });
+  let r = await e.request("GET", "/api/prw-progress/models?sessionId=sess-ok");
+  assert.equal(r.status, 200); assert.equal(r.body.ok, true); assert.equal(r.body.rootKey, "sess-ok"); assert.equal(r.body.writable, true);
+  assert.deepEqual(r.body.allowed, [{ provider: "provA", model: "fast-1" }]); assert.equal(r.body.allowedStatus, "ok");
+  assert.deepEqual(r.body.roles, { PM: { pin: null, state: "default" }, Review: { pin: null, state: "default" }, WH: { pin: null, state: "default" } });
+  assert.equal(r.body.lead.readonly, true); assert.equal(r.body.lead.route, null); assert.ok(r.body.lead.note.includes("暂不可读取")); assert.equal(r.body.free.state, "unavailable"); assert.equal(r.body.free.enabled, false);
+  r = await e.request("POST", "/api/prw-progress/models", { sessionId: "sess-ok", role: "PM", route: { provider: "provA", model: "fast-1" }, rootId: "evil", projectId: "evil", watchSessionId: "evil" });
+  assert.equal(r.status, 200); assert.equal(r.body.rootKey, "sess-ok"); assert.deepEqual(r.body.roles.PM, { pin: { provider: "provA", model: "fast-1" }, state: "manual" });
+  r = await e.request("GET", "/api/prw-progress/models?sessionId=sess-ok"); assert.equal(r.body.roles.PM.state, "manual");
+  // negative controls: Lead/unknown role, malformed route, route outside live allowedRoutes
+  assert.equal((await e.request("POST", "/api/prw-progress/models", { sessionId: "sess-ok", role: "Lead", route: "default" })).status, 400);
+  assert.equal((await e.request("POST", "/api/prw-progress/models", { sessionId: "sess-ok", role: "PM", route: { provider: "x", model: "" } })).status, 400);
+  r = await e.request("POST", "/api/prw-progress/models", { sessionId: "sess-ok", role: "Review", route: { provider: "provB", model: "paid-x" } });
+  assert.equal(r.status, 400); assert.ok(r.body.error.includes("allowedModels"));
+  r = await e.request("GET", "/api/prw-progress/models?sessionId=sess-ok"); assert.equal(r.body.roles.Review.state, "default", "rejected pin not written");
+  // child: read-only (root roles visible) / write refused; daily/non-PRW refused
+  r = await e.request("GET", "/api/prw-progress/models?sessionId=sess-child"); assert.equal(r.status, 200); assert.equal(r.body.rootKey, "sess-ok"); assert.equal(r.body.writable, false); assert.equal(r.body.roles.PM.state, "manual");
+  r = await e.request("POST", "/api/prw-progress/models", { sessionId: "sess-child", role: "PM", route: "default" }); assert.equal(r.status, 403);
+  r = await e.request("GET", "/api/prw-progress/models?sessionId=sess-ok"); assert.equal(r.body.roles.PM.state, "manual", "child write did not change root map");
+  assert.equal((await e.request("GET", "/api/prw-progress/models?sessionId=sess-daily")).status, 403);
+  assert.equal((await e.request("POST", "/api/prw-progress/models", { sessionId: "sess-null", role: "PM", route: "default" })).status, 403);
+  // /log data: valid run-record persists + readable via /task; invalid/oversize 400 and never a host-error issue
+  const before = e.gh.posts;
+  r = await e.request("POST", "/api/prw-progress/log", { sessionId: "sess-ok", id: "demo", actor: "lead", type: "review", message: "PASS 91.0", data: { kind: "run-record", runType: "阶段门", result: "pass", summary: "PASS 91.0", detail: "五维明细", files: ["reviews/x.md"] } });
+  assert.equal(r.status, 200); assert.equal(r.body.entry.data.kind, "run-record"); assert.equal(r.body.entry.data.result, "pass");
+  r = await e.request("GET", "/api/prw-progress/task?id=demo&sessionId=sess-ok"); assert.ok(Array.isArray(r.body.watchdogLog)); const last = r.body.log.at(-1); assert.equal(last.data.kind, "run-record"); assert.equal(last.data.detail, "五维明细");
+  assert.equal((await e.request("POST", "/api/prw-progress/log", { sessionId: "sess-ok", id: "demo", type: "review", message: "x", data: ["not", "object"] })).status, 400);
+  assert.equal((await e.request("POST", "/api/prw-progress/log", { sessionId: "sess-ok", id: "demo", type: "review", message: "x", data: { pad: "a".repeat(9000) } })).status, 400);
+  await new Promise((res) => setTimeout(res, 20)); assert.equal(e.gh.posts, before, "invalid data is a user error, never reported as host-error");
 });

@@ -1,7 +1,7 @@
 {
   "name": "dsh-prw",
-  "version": "0.3.0",
-  "description": "Project Review Workflow (PRW) for DeepSeek Harness: roundtable/red-blue planning → PLAN-FROZEN → three-layer PRW execution (Lead top; PM plan & code; Review plan & code review; WH execute & feed back to Lead; 300s anomaly-only watchdog). Also ships a parallel standalone daily-mode (日常模式) preset for everyday single-point tasks with its own generic tool surface, excluded PRW skills, PRW-only timeout auto-resume and PRW-only progress UI. Models/API keys/quotas not included.",
+  "version": "0.4.0-preview.1",
+  "description": "Project Review Workflow (PRW) for DeepSeek Harness: roundtable/red-blue planning → PLAN-FROZEN → three-layer PRW execution (Lead top; PM plan & code; Review plan & code review; WH execute & feed back to Lead; 300s anomaly-only watchdog). Also ships a parallel standalone daily-mode (日常模式) preset for everyday single-point tasks with its own generic tool surface, excluded PRW skills, PRW-only timeout auto-resume and PRW-only progress UI. Models/API keys/quotas not included. (preview)",
   "type": "module",
   "license": "MIT",
   "author": "James",
@@ -67,7 +67,8 @@
     "bin",
     "templates",
     "test",
-    "client.js"
+    "client.js",
+    "PREVIEW.md"
   ],
   "bin": {
     "prw-preflight": "bin/prw-preflight.mjs",

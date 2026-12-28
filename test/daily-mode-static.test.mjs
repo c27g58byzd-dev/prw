@@ -98,7 +98,7 @@ test("V1 cordis.patch.yml declares exactly two user presets: PRW prw-lead + stan
     const newBlock = newLines.join("\n");
     // v2: the PRW persona intentionally gains user-required rules (intake/go, watchdog ownership,
     // demo-first, disclaimer). Everything else must stay identical to the daily baseline except excludedSkills.
-    const NEW_RULE = /^\s+(INTAKE\/GO GATE \(user rule 2026-12-28\)|WATCHDOG: the PRW watchdog is owned ONLY|UI DEMO-FIRST \(user rule\)|DISCLAIMER \/ COMPLIANCE: this is a development aid|免责声明\/合规（PRW）)/;
+    const NEW_RULE = /^\s+(BRIEF REPORTING \(user rule 2026-12-28\)|INTAKE\/GO GATE \(user rule 2026-12-28\)|WATCHDOG: the PRW watchdog is owned ONLY|UI DEMO-FIRST \(user rule\)|DISCLAIMER \/ COMPLIANCE: this is a development aid|免责声明\/合规（PRW）)/;
     const addedRuleLines = newLines.filter((l) => NEW_RULE.test(l));
     const newWithoutNewRules = newLines.filter((l) => !NEW_RULE.test(l));
     // Normalize the authorized package/repo rename (dsh-prw -> backup name dsh-pjw, new repo -> backup repo) before comparing; everything else must be identical.
@@ -171,7 +171,7 @@ test("V1 index.js keeps the pre-existing followup id/role fix and wires the R1 g
 
 test("V1 docs/version/locale expose daily-mode without claiming real-model/GUI verification", () => {
   const pkg = JSON.parse(read("package.json"));
-  assert.equal(pkg.version, "0.3.0");
+  assert.match(pkg.version, /^0\.\d+\.\d+(?:-preview\.\d+)?$/); // 0.3.0 published; 0.4.0-preview.1 in tree (unpublished)
   assert.match(pkg.description, /daily-mode/);
   assert.ok(pkg.files.includes("skills") && pkg.scripts.test === "node --test test/*.test.mjs");
   const readme = read("README.md");

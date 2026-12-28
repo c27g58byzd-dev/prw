@@ -57,6 +57,8 @@ window.__ModuleLoader__.load({
       getAutoFeedback: (sessionId) => apiCall('GET', '/api/prw-progress/auto-feedback?' + qs({ sessionId })),
       setAutoFeedback: (sessionId, enabled) => apiCall('POST', '/api/prw-progress/auto-feedback', { sessionId, enabled }),
       retryFeedback: (sessionId, fingerprint, confirmRepost) => apiCall('POST', '/api/prw-progress/auto-feedback/retry', { sessionId, fingerprint, confirmRepost: confirmRepost === true }),
+    getModels: (sessionId) => apiCall('GET', '/api/prw-progress/models?' + qs({ sessionId })),
+    saveModel: (sessionId, role, route) => apiCall('POST', '/api/prw-progress/models', { sessionId, role, route }),
     };
 
     const COL = {
@@ -192,7 +194,54 @@ window.__ModuleLoader__.load({
       return (group.children || []).map(c => c.step || c.title).filter(Boolean).join('；').slice(0, 140);
     }
 
-    function renderProjectPage(m) {
+    function fmtClock(ms) { if (!ms) return '—'; const d = new Date(ms); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); }
+function fmtLogTime(ts) { if (ts === null || ts === undefined || ts === '') return '—'; if (typeof ts === 'string' && /^\d{1,2}:\d{2}$/.test(ts)) return ts; const t = typeof ts === 'number' ? ts : Date.parse(ts); if (!Number.isFinite(t)) return '—'; const d = new Date(t); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); }
+function deriveRunRecords(logs, runtime, watchdogLog) {
+  const out = [];
+  const mapType = (t) => ({ watchdog: '自检', stage: '阶段', review: 'Review', decision: '决策', issue: '决策', wh: 'WH', task: '任务', project: '阶段', model: '模型', feedback: '反馈' }[t] || t || '记录');
+  for (const e of Array.isArray(logs) ? logs : []) {
+    if (!e || typeof e !== 'object') continue; const d = e.data && typeof e.data === 'object' ? e.data : null;
+    if (d && d.kind === 'run-record') out.push({ ts: Date.parse(e.ts) || 0, time: fmtLogTime(e.ts), type: d.runType || d.category || mapType(e.type), result: d.result || '', summary: d.summary || e.message || '', detail: d.detail || '', files: Array.isArray(d.files) ? d.files.map(String).slice(0, 20) : [], actor: e.actor || '', source: 'task' });
+    else if (e.type === 'watchdog') out.push({ ts: Date.parse(e.ts) || 0, time: fmtLogTime(e.ts), type: '自检', result: (d && d.result) || '', summary: e.message || '', detail: '', files: [], actor: e.actor || '', source: 'task' });
+    else if (['stage', 'review', 'decision', 'issue', 'wh', 'model', 'feedback', 'task', 'project'].includes(e.type)) out.push({ ts: Date.parse(e.ts) || 0, time: fmtLogTime(e.ts), type: mapType(e.type), result: '', summary: e.message || '', detail: e.evidence ? '证据：' + String(e.evidence) : '', files: e.evidence ? [String(e.evidence)] : [], actor: e.actor || '', source: 'task' });
+  }
+  for (const w of Array.isArray(watchdogLog) ? watchdogLog : []) { if (!w || typeof w !== 'object') continue; out.push({ ts: Number(w.at) || 0, time: fmtClock(w.at), type: w.result === 'switch' ? '开关' : '自检', result: w.result || '', summary: w.summary || '', detail: w.detail || '', files: w.taskId ? ['execution-plan.json'] : [], actor: '自动推进', source: 'watchdog', taskId: w.taskId || null }); }
+  if (runtime && typeof runtime === 'object' && runtime.lastError && runtime.lastError.at) {
+    const r = runtime.lastError; const mapped = r.reason === 'stale' ? 'injected' : r.reason;
+    if (!out.some(x => x.ts === r.at && x.result === mapped)) out.push({ ts: r.at, time: fmtClock(r.at), type: '自检', result: r.reason, summary: '看门狗异常：' + r.reason + (r.taskId ? '（任务 ' + r.taskId + '）' : ''), detail: '', files: [], actor: '自动推进', source: 'runtime' });
+  }
+  const seen = new Set(); const dedup = [];
+  for (const x of out.sort((a, b) => b.ts - a.ts)) { const k = [x.ts, x.type, x.result, x.summary, x.taskId || ''].join('|'); if (seen.has(k)) continue; seen.add(k); dedup.push(x); }
+  return dedup.slice(0, 100);
+}
+const OC_META = { outputs: { label: '已产出', icon: '✓', state: 'done' }, verified: { label: '已验证', icon: '✓', state: 'passed' }, unverified: { label: '尚未验证', icon: '○', state: 'pending' }, boundaries: { label: '已知边界', icon: '◆', state: 'info' } };
+const OC_LIMIT = 5;
+function ocShortTitle(raw) { let t = String(raw === null || raw === undefined ? '' : raw).replace(/\s+/g, ' ').trim(); t = t.split(/[；;。\n]/)[0].trim(); t = t.replace(/^(已完成|已通过|已实现|已产出|已验证)[：:]\s*/, ''); if (t.length > 34) t = t.slice(0, 33) + '…'; return t || '（未命名）'; }
+function deriveOutputChecks(status) {
+  const s = status && typeof status === 'object' ? status : {};
+  const structured = (s.outputChecks && Array.isArray(s.outputChecks.items)) ? s.outputChecks.items : ((s.checks && Array.isArray(s.checks.items)) ? s.checks.items : null);
+  const items = [];
+  const add = (group, title, extra) => { const m = OC_META[group]; if (!m) return; const state = (extra && extra.state) || m.state; items.push({ id: (extra && extra.id) || null, group, title: String(title || '').slice(0, 80), kind: (extra && extra.kind) || ocKind(title, group), state, icon: state === 'blocked' ? '⚠' : m.icon, at: (extra && extra.at) || null, detail: (extra && extra.detail) || '', source: 'structured' }); };
+  function ocKind(text, group) { const t = String(text || ''); if (/测试|单测|通过/.test(t)) return '测试'; if (/demo|演示|原型/i.test(t)) return '演示'; if (/文档|README|说明/.test(t)) return '文档'; if (/证据/.test(t)) return '证据'; if (/上传|GitHub|issue/i.test(t)) return '上传'; if (/看门狗|schedule/i.test(t)) return '看门狗'; if (/边界|限制|不覆盖/.test(t)) return '边界'; return group === 'outputs' ? '产出' : group === 'verified' ? '检查' : group === 'unverified' ? '待验证' : '边界'; }
+  if (structured && structured.length) { for (const it of structured.slice(0, 400)) add(it && it.group, it && it.title, { id: it && it.id, kind: it && it.kind, state: it && it.state, at: it && it.at, detail: it && it.detail }); }
+  if (!items.length) { for (const group of ['outputs', 'verified', 'unverified', 'boundaries']) { const arr = Array.isArray(s[group]) ? s[group] : []; for (const raw of arr) { if (raw === null || raw === undefined) continue; const text = String(raw); if (!text.trim()) continue; const state = group === 'unverified' && /BLOCKED/i.test(text) ? 'blocked' : OC_META[group].state; add(group, ocShortTitle(text), { state, detail: text }); } } }
+  const groups = ['outputs', 'verified', 'unverified', 'boundaries'].map(g => { const arr = items.filter(x => x.group === g); return { key: g, label: OC_META[g].label, items: arr, total: arr.length, shown: arr.slice(0, OC_LIMIT), hidden: Math.max(0, arr.length - OC_LIMIT) }; });
+  return { source: structured && structured.length ? 'structured' : (items.length ? 'legacy' : 'empty'), counts: { outputs: groups[0].total, verified: groups[1].total, unverified: groups[2].total, boundaries: groups[3].total, total: items.length }, groups };
+}
+function renderOutputChecks(status, onMore) {
+  const d = deriveOutputChecks(status);
+  return h('details', { key: 'checks', 'data-prw-output-checks': 'true', style: boxStyle },
+    h('summary', { style: { cursor: 'pointer', fontWeight: 700, fontSize: '12.5px' } }, '产出与检查 ', h('span', { 'data-prw-oc-counts': 'true', style: { color: COL.muted, fontWeight: 400, fontSize: '11px' } }, '已产出 ' + d.counts.outputs + ' · 已验证 ' + d.counts.verified + ' · 待验证 ' + d.counts.unverified)),
+    d.source === 'empty' ? h('div', { style: { color: COL.muted, marginTop: '4px', fontSize: '12px' } }, '尚未记录产出与检查结果') : h('div', { style: { marginTop: '6px' } }, d.groups.filter(g => g.total > 0).map(g => h('div', { key: g.key, 'data-prw-oc-group': g.key, style: { marginBottom: '6px' } },
+      h('div', { style: { fontWeight: 700, fontSize: '12px' } }, g.label + '（' + g.total + '）'),
+      g.shown.map((it, i) => h('div', { key: i, 'data-prw-oc-row': 'true', style: { display: 'flex', gap: '6px', alignItems: 'center', fontSize: '11.5px', lineHeight: 1.6 } },
+        h('span', { style: { width: '14px', textAlign: 'center', color: it.state === 'done' || it.state === 'passed' ? COL.success : it.state === 'pending' ? COL.warn : it.state === 'blocked' ? COL.error : COL.muted } }, it.icon),
+        h('span', { style: { fontSize: '10px', border: '1px solid ' + COL.border, borderRadius: '5px', padding: '0 4px', color: COL.muted, whiteSpace: 'nowrap' } }, it.kind),
+        h('span', { style: { flex: '1 1 auto', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }, title: it.title }, it.title),
+        h('span', { style: { color: COL.muted, fontSize: '10.5px', whiteSpace: 'nowrap' } }, it.at ? fmtLogTime(it.at) : '—'))),
+      g.hidden > 0 ? h('div', { style: { marginLeft: '20px', fontSize: '11px', color: COL.muted } }, h('button', { type: 'button', 'data-prw-oc-more': g.key, style: { ...smallBtn, fontSize: '10.5px', padding: '1px 5px' }, onClick: () => { if (typeof onMore === 'function') onMore(); } }, '还有 ' + g.hidden + ' 条 → 后台细节 / 运行记录')) : null))));
+}
+function renderProjectPage(m) {
       const s = m.status;
       if (!s) return h('div', { style: { ...boxStyle, color: COL.muted } }, m.loading ? '加载中…' : '暂无项目数据（请选择带 status.json 的任务）');
       const plan = s.plan && typeof s.plan === 'object' ? s.plan : null;
@@ -271,13 +320,9 @@ window.__ModuleLoader__.load({
       parts.push(h('div', { key: 'tree', style: boxStyle },
         h('div', { style: { display: 'flex', justifyContent: 'space-between', gap: '6px', flexWrap: 'wrap', marginBottom: '4px' } }, h('b', { style: { fontSize: '13px' } }, '工作拆分与进展'), h('span', { style: { color: COL.muted, fontSize: '11px' } }, '点击阶段 / 并行组展开 · 父级由子项等权汇总')),
         h('div', { 'data-prw-tree': 'true' }, wb)));
-      // outputs & checks
-      const lists = [['已产出', s.outputs], ['已验证', s.verified], ['尚未验证', s.unverified], ['已知边界', s.boundaries]];
-      const nonEmpty = lists.filter(([, a]) => Array.isArray(a) && a.length);
-      parts.push(h('details', { key: 'checks', style: boxStyle },
-        h('summary', { style: { cursor: 'pointer', fontWeight: 700, fontSize: '12.5px' } }, '产出与检查'), 
-        h('div', { style: { marginTop: '6px', fontSize: '12px' } }, nonEmpty.length ? nonEmpty.map(([label, arr]) => h('div', { key: label, style: { marginBottom: '4px' } }, h('b', null, label + '（' + arr.length + '）：'), arr.join('；'))) : h('div', { style: { color: COL.muted } }, '尚未记录产出与检查结果'))));
-      // needs attention
+      // outputs & checks (grouped short rows; detail stays in backstage/run log)
+parts.push(renderOutputChecks(s, m.onOpenRunLog));
+// needs attention
       const risks = (Array.isArray(s.risks) ? s.risks : []).map(r => typeof r === 'string' ? { text: r } : (r && typeof r === 'object' ? r : null)).filter(Boolean);
       const decisions = Array.isArray(s.needsDecision) ? s.needsDecision : [];
       const blockers = Array.isArray(s.blockers) ? s.blockers : [];
@@ -380,118 +425,140 @@ window.__ModuleLoader__.load({
     function prefSelect(name, key, value, options, onChange) { return h('label', { key: key, style: { display: 'flex', alignItems: 'center', gap: '8px', padding: '4px 0', fontSize: '12px' } }, h('span', { style: { flex: '1 1 auto' } }, name), h('select', { 'data-pref': key, value: value, onChange: (e) => onChange(key, e.target.value), style: { ...inputStyle, width: 'auto', flex: '0 1 auto' } }, options.map(o => h('option', { key: o[0], value: o[0] }, o[1])))); }
 
     function renderSettingsPage(m) {
-      const s = m.status;
-      const prefs = m.prefs || DEFAULT_PREFS;
-      const adv = m.autoAdvance || null;
-      const fb = m.autoFeedback || null;
-      const stats = (fb && fb.stats) || {};
-      const consentTerms = (m.consent && Array.isArray(m.consent.terms)) ? m.consent.terms : [];
-      const out = [];
-      out.push(h('div', { key: 'top' }, h('strong', { style: { fontSize: '14px' } }, '设置'), h('div', { style: { color: COL.muted, fontSize: '11.5px' } }, '所有开关和后台设置集中在这里；项目进度页不放设置。')));
-      // switches
-      out.push(h('div', { key: 'switches', style: boxStyle },
-        h('div', { style: { display: 'flex', justifyContent: 'space-between', gap: '6px', flexWrap: 'wrap', marginBottom: '4px' } }, h('b', { style: { fontSize: '12.5px' } }, '运行开关'), h('span', { style: { color: COL.muted, fontSize: '11px' } }, '3 个运行开关（免费 PRW 按项目；自动推进/自动上传反馈按本机 PRW）')),
-        h('label', { style: { display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12.5px', padding: '3px 0' } },
-          h('input', { type: 'checkbox', role: 'switch', checked: s ? s.freePrw === true : false, disabled: !s || m.saving === true, onChange: (e) => m.onToggleFreePrw(e.target.checked), 'aria-label': '免费 PRW 开关' }),
-          h('span', { style: { fontWeight: 700 } }, '免费 PRW'), h('span', { style: { color: s && s.freePrw === true ? COL.success : COL.muted } }, s && s.freePrw === true ? '免费优先' : '默认模型'), h('span', { style: { ...chipStyle } }, '本项目')),
-        h('label', { style: { display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12.5px', padding: '3px 0' } },
-          h('input', { type: 'checkbox', role: 'switch', checked: adv ? adv.enabled === true : false, disabled: !adv || m.saving === true, onChange: (e) => m.onToggleAutoAdvance(e.target.checked), 'aria-label': '自动推进开关' }),
-          h('span', { style: { fontWeight: 700 } }, '自动推进'), h('span', { style: { color: adv && adv.enabled ? COL.success : COL.warn } }, adv ? (adv.enabled ? '已开启' : '已暂停') : '加载中'), h('span', { style: { ...chipStyle } }, '本机 PRW')),
-        h('div', { style: { color: COL.muted, fontSize: '11px', marginTop: '3px', lineHeight: 1.55 } }, '自动推进 = 插件自有的定时自动检查（看门狗）+ 超时自动拉起，默认开。关掉后两者都停止新触发/新注入，不杀运行中任务，已注入消息不撤回；再打开不补跑关闭期间的提醒。'),
-        h('div', { key: 'adv-meta', style: { color: COL.muted, fontSize: '11px', marginTop: '2px' } }, adv ? ('插件看门狗：' + (adv.managed ? '运行中' : '未运行') + ' · 受管旧看门狗：' + ((adv.ledger && adv.ledger.retiredCount) || 0) + ' 条（显式 id 交接）· 只监控 status.watchSessionId 绑定的任务') : null)));
-      // planned / available groups
-      const grp = (key, title, meta, children) => h('details', { key, open: m.openGroups && m.openGroups[key] === true, style: { ...boxStyle, padding: '6px 10px' } }, h('summary', { style: { cursor: 'pointer', fontWeight: 700, fontSize: '12.5px' } }, title + ' ', h('span', { style: { color: COL.muted, fontWeight: 400, fontSize: '11px' } }, meta)), h('div', { style: { marginTop: '4px' } }, children));
-      out.push(grp('adv-planned', '自动推进策略', '5 项 · 规划中', [
-        lockedRow('自动推进目标', '超时续跑 → 下一步 → 无人值守到完成'), lockedRow('推进范围', '当前项目'), lockedRow('无人值守时段', '22:00–08:00'), lockedRow('自动暂停条件', '阻塞 / 需你决定 / 不可逆 / 付费 / 登录'), lockedRow('连续自动重试上限', '3 次 / 10 分钟'),
-      ]));
-      out.push(grp('feedback', '反馈与诊断', '自动上传反馈可用（本机 PRW）', [
-        h('label', { key: 'af-switch', style: { display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12.5px', padding: '3px 0' } },
-          h('input', { type: 'checkbox', role: 'switch', checked: fb ? fb.enabled === true : false, disabled: !fb || m.saving === true, onChange: (e) => m.onToggleAutoFeedback(e.target.checked), 'aria-label': '自动上传反馈开关' }),
-          h('span', { style: { fontWeight: 700 } }, '自动上传反馈'), h('span', { style: { color: fb && fb.enabled ? COL.success : COL.muted } }, fb ? (fb.enabled ? '已开启' : '已关闭') : '加载中'), h('span', { style: { ...chipStyle } }, '本机 PRW')),
-        h('div', { key: 'af-note', style: { color: COL.muted, fontSize: '11px', lineHeight: 1.55 } }, '默认开。异常自动采集并脱敏后上传到 GitHub Issues（仓库 c27g58byzd-dev/prw，label: auto-feedback）；自动指纹去重 24h、每小时最多 6 次 / 每日最多 30 次 POST。只出白名单字段（环境标量、项目枚举标量、日志仅时间/角色/类型），不上传证据/原文/自由文本日志/凭据/token。仅管自动采集；你手动点击“生成并上传（公开 Issue）”仍会公开上传。'),
-        fb ? h('div', { key: 'af-stats', 'data-prw-upload-status': 'true', style: { fontSize: '11.5px', marginTop: '4px', lineHeight: 1.6 } },
-          '已上传 ' + (stats.uploaded || 0) + ' · 待重试 ' + ((stats.rate_limited || 0) + (stats.pending || 0)) + ' · 失败 ' + (stats.failed || 0) + ' · label 未验证 ' + (stats.label_unverified || 0) + ' · 未知结果 ' + (stats.unknown_outcome || 0) + ' · 本地草稿 ' + (stats.drafted || 0),
-          h('div', null, fb.tokenAvailable ? ('本机凭据可用（' + (fb.tokenSource || 'local') + '）') : '本机凭据不可用：上传会失败并保留本地草稿（上传受阻/BLOCKED）'),
-          stats.lastErrorCode ? h('div', { style: { color: COL.warn } }, '最近错误码：' + stats.lastErrorCode) : null,
-          stats.lastIssueUrl ? h('div', null, '最近 Issue：', h('a', { href: stats.lastIssueUrl, target: '_blank', rel: 'noopener noreferrer', style: { color: COL.brand } }, stats.lastIssueUrl)) : null,
-          stats.nextRetryAt ? h('div', null, '下次重试：' + new Date(stats.nextRetryAt).toISOString()) : null,
-          h('button', { type: 'button', style: { ...smallBtn, marginTop: '3px' }, disabled: m.saving === true, onClick: m.onRetryFeedback }, '立即重试 / 对账'),
-          m.retryMessage ? h('span', { style: { marginLeft: '6px', color: COL.muted } }, m.retryMessage) : null) : null,
-        fb ? (() => { const recs = Array.isArray(fb.records) ? fb.records : []; if (!recs.length) return null; return h('div', { key: 'af-records', 'data-prw-upload-records': 'true', style: { fontSize: '11px', marginTop: '4px', lineHeight: 1.55 } }, recs.slice(0, 50).map(r => h('div', { key: r.fingerprint, 'data-prw-upload-record': r.fingerprint, style: { borderTop: '1px solid ' + COL.border, padding: '3px 0' } }, h('code', null, r.fingerprint), ' · ' + r.status + (r.lastError ? ' · ' + r.lastError : ''), r.issueUrl ? h('span', null, ' · ', h('a', { href: r.issueUrl, target: '_blank', rel: 'noopener noreferrer', style: { color: COL.brand } }, 'Issue')) : null, r.draftFile ? h('span', { style: { color: COL.muted } }, ' · 草稿 ' + String(r.draftFile).split(/[\\/]/).pop()) : null, h('div', { style: r.status === 'uploaded' ? { display: 'none' } : { display: 'flex', gap: '5px', flexWrap: 'wrap', marginTop: '2px' } }, h('button', { type: 'button', 'data-retry-record': r.fingerprint, disabled: m.saving === true, style: smallBtn, onClick: () => m.onRetryRecord && m.onRetryRecord(r.fingerprint, false) }, r.status === 'unknown_outcome' ? '对账（搜索已有 Issue）' : '重试这一条'), (r.status === 'unknown_outcome' && r.repostNotBefore && Date.now() >= r.repostNotBefore) ? h('button', { type: 'button', 'data-confirm-repost': r.fingerprint, disabled: m.saving === true, style: { ...smallBtn, background: COL.warn, borderColor: COL.warn, color: '#1a1a1a' }, onClick: () => m.onRetryRecord && m.onRetryRecord(r.fingerprint, true) }, '仍未找到，我确认再新建一条（可能重复）') : (r.status === 'unknown_outcome' && r.repostNotBefore ? h('span', { style: { color: COL.muted } }, '冷却中，' + new Date(r.repostNotBefore).toISOString() + ' 后可确认重发') : null))))); })() : null,
-        h('div', { key: 'af-cov', style: { color: COL.muted, fontSize: '10.5px', marginTop: '3px', lineHeight: 1.5 } }, '覆盖范围：模型/工具请求错误（所有模式）、超时、绑定任务失败（独立 60 秒采样）、看门狗异常、Host 未预期异常、你手动提交的反馈。不覆盖：界面渲染层崩溃、DSH 核心/系统崩溃、其他应用、作为普通工具结果返回的错误。'),
-        h('div', { key: 'draft-fixed', style: { display: 'flex', gap: '8px', alignItems: 'center', padding: '4px 0', fontSize: '12px' } }, h('span', { style: { flex: '1 1 auto' } }, '异常时自动生成本地反馈草稿'), h('span', { style: { color: COL.muted } }, '始终开启（固定）'), h('span', { style: { ...chipStyle } }, '固定')),
-        lockedRow('反馈草稿保留', '30 天'),
-      ]));
-      out.push(grp('notify', '通知与提醒', '3 项站内可用（localStorage 持久） · 1 项规划中', [
-        prefToggle('需要你决定时提醒', 'remindDecide', prefs.remindDecide !== false, prefs, m.onChangePref, '可用·站内'),
-        prefToggle('阻塞 / 等待依赖时提醒', 'remindBlocked', prefs.remindBlocked !== false, prefs, m.onChangePref, '可用·站内'),
-        prefToggle('项目完成时提醒', 'remindDone', prefs.remindDone !== false, prefs, m.onChangePref, '可用·站内'),
-        lockedRow('阶段摘要 / 每日汇总', '关'),
-      ]));
-      out.push(grp('display', '显示偏好', '4 项 · 本机偏好可用（localStorage 持久，重载恢复）', [
-        prefSelect('默认页签', 'defaultTab', prefs.defaultTab || 'project', [['project', '项目进度'], ['evidence', '证据池'], ['settings', '设置'], ['board', '留言板']], m.onChangePref),
-        prefSelect('默认展开', 'defaultExpand', prefs.defaultExpand || 'current', [['current', '当前阶段'], ['none', '全部折叠']], m.onChangePref),
-        prefToggle('显示已完成阶段', 'showDonePhases', prefs.showDonePhases !== false, prefs, m.onChangePref, '可用·本机'),
-        prefToggle('紧凑模式', 'compact', prefs.compact === true, prefs, m.onChangePref, '可用·本机'),
-      ]));
-      out.push(grp('retention', '数据与保留', '3 项 · 规划中', [lockedRow('项目日志保留', '30 天'), lockedRow('反馈草稿保留', '30 天'), lockedRow('自动清理失效证据条目', '关')]));
-      out.push(grp('boundary', '自动化边界与安全', '规划中 / 固定', [
-        lockedRow('无人值守自动执行', '关'), lockedRow('允许自动操作', '仅工作区'), lockedRow('不可逆 / 付费 / 登录 / 跨系统', '总是停下确认', '固定'), lockedRow('每日最多自动重试', '3 次'),
-      ]));
-      out.push(h('div', { key: 'fixed', style: { ...boxStyle, fontSize: '11.5px', color: COL.muted, lineHeight: 1.6 } }, h('b', null, '固定规则 · 不是开关'), h('div', null, '脱敏始终开启；反馈固定附带 环境 + 当前项目进度摘要 + 最近 20 条项目日志（不可关闭）；打开本地文档前确认；外部链接点击才打开、不预取；刷新固定每 5 秒；阻塞 / 不可逆 / 付费 / 登录时自动停。')));
-      // backstage (raw logs / log form / review rules)
-      out.push(h('details', { key: 'backstage', 'data-prw-backstage': 'true', style: boxStyle },
-        h('summary', { style: { cursor: 'pointer', fontWeight: 700, fontSize: '12.5px' } }, '后台细节（默认收起，不占主界面）'),
-        h('div', { style: { marginTop: '6px' } },
-          h('div', { style: { color: COL.muted, fontSize: '11px', marginBottom: '4px' } }, '这里才放流程/实现细节：角色、流程词、原始事件与日志、哈希、内部调度方式。'),
-          h('form', { onSubmit: m.onSubmitLog, style: { marginBottom: '6px' } },
-            h('div', { style: { fontWeight: 600, fontSize: '12px', marginBottom: '3px' } }, '记一条项目日志'),
-            h('div', { style: { display: 'flex', gap: '5px', flexWrap: 'wrap', marginBottom: '4px' } },
-              h('input', { value: m.logForm.actor, onChange: (e) => m.onLogForm({ ...m.logForm, actor: e.target.value }), placeholder: '角色/来源', 'aria-label': '日志角色', style: { ...inputStyle, flex: '0 1 90px' } }),
-              h('select', { value: m.logForm.type, onChange: (e) => m.onLogForm({ ...m.logForm, type: e.target.value }), 'aria-label': '日志类型', style: { ...inputStyle, flex: '0 1 110px' } }, ['project', 'stage', 'task', 'review', 'model', 'watchdog', 'issue', 'decision', 'feedback'].map(x => h('option', { key: x, value: x }, x)))),
-            h('input', { value: m.logForm.message, onChange: (e) => m.onLogForm({ ...m.logForm, message: e.target.value }), placeholder: '发生了什么？', 'aria-label': '日志内容', style: { ...inputStyle, marginBottom: '4px' } }),
-            h('div', { style: { display: 'flex', gap: '5px', flexWrap: 'wrap' } },
-              h('input', { value: m.logForm.evidence, onChange: (e) => m.onLogForm({ ...m.logForm, evidence: e.target.value }), placeholder: '证据路径（可选）', 'aria-label': '证据', style: { ...inputStyle, flex: '1 1 120px' } }),
-              h('button', { type: 'submit', disabled: m.saving || !m.logForm.message.trim(), style: smallBtn }, m.saving ? '记录中…' : '记录'))),
-          h('div', { style: { fontWeight: 600, fontSize: '12px', margin: '6px 0 3px' } }, '项目日志（最近 ' + (m.logs ? m.logs.length : 0) + ' 条）'),
-          (m.logs && m.logs.length) ? h('ul', { style: { listStyle: 'none', padding: 0, margin: 0, maxHeight: '220px', overflowY: 'auto', fontSize: '11.5px' } }, m.logs.map((e, i) => h('li', { key: i, style: { padding: '3px 0', borderTop: i ? '1px solid ' + COL.border : 'none' } }, h('div', { style: { color: COL.muted } }, e.ts + ' · ' + e.actor + ' · ' + e.type), h('div', { style: { whiteSpace: 'pre-wrap', wordBreak: 'break-word' } }, e.message), e.evidence ? h('div', { style: { color: COL.muted } }, '↳ ' + e.evidence) : null))) : h('div', { style: { color: COL.muted, fontSize: '11.5px' } }, '暂无日志'),
-          h('form', { onSubmit: m.onSaveRules, style: { marginTop: '6px' } },
-            h('label', { htmlFor: 'prw-review-rules', style: { fontWeight: 600, display: 'block', fontSize: '12px', marginBottom: '3px' } }, '自定义 Review 规则（本项目）'),
-            h('textarea', { id: 'prw-review-rules', value: m.rulesText, onChange: (e) => m.onRulesText(e.target.value), rows: 4, placeholder: '每行一条。只能加严，不可放宽已通过方案、官方手册或安全底线。', style: { ...inputStyle, minHeight: '70px', resize: 'vertical', fontFamily: 'inherit' } }),
-            h('div', { style: { display: 'flex', gap: '6px', alignItems: 'center', marginTop: '4px' } },
-              h('button', { type: 'submit', disabled: m.saving, style: smallBtn }, m.saving ? '保存中…' : '保存 Review 规则'),
-              m.rulesSaved ? h('span', { style: { color: COL.success, fontSize: '11px' } }, '已保存') : h('span', { style: { color: COL.muted, fontSize: '11px' } }, '保存到 REVIEW-RULES.md'))))));
-      // feedback form
-      const f = m.fbForm;
-      out.push(h('details', { key: 'feedback-form', style: boxStyle },
-        h('summary', { style: { cursor: 'pointer', fontWeight: 700, fontSize: '12.5px' } }, '反馈 / 遇到问题（本机生成草稿 + 自动上传公开 Issue）'),
-        h('div', { style: { marginTop: '6px' } },
-          h('div', { style: { display: 'flex', gap: '5px', flexWrap: 'wrap', marginBottom: '4px' } },
-            h('select', { value: f.type, onChange: (e) => m.onFbForm({ ...f, type: e.target.value }), 'aria-label': '反馈类型', style: { ...inputStyle, flex: '0 1 120px' } }, [['bug', 'Bug / 故障'], ['feature', '功能建议'], ['usage', '使用问题'], ['other', '其他']].map(x => h('option', { key: x[0], value: x[0] }, x[1]))),
-            h('input', { value: f.title, onChange: (e) => m.onFbForm({ ...f, title: e.target.value }), placeholder: '一句话标题', 'aria-label': '反馈标题', style: { ...inputStyle, flex: '1 1 160px' } })),
-          h('textarea', { value: f.description, onChange: (e) => m.onFbForm({ ...f, description: e.target.value }), rows: 3, placeholder: '发生了什么？', 'aria-label': '反馈描述', style: { ...inputStyle, minHeight: '60px', resize: 'vertical', fontFamily: 'inherit', marginBottom: '4px' } }),
-          h('textarea', { value: f.steps, onChange: (e) => m.onFbForm({ ...f, steps: e.target.value }), rows: 2, placeholder: '复现步骤（可选）', 'aria-label': '复现步骤', style: { ...inputStyle, minHeight: '40px', resize: 'vertical', fontFamily: 'inherit', marginBottom: '4px' } }),
-          h('div', { style: { display: 'flex', gap: '5px', flexWrap: 'wrap', marginBottom: '4px' } },
-            h('input', { value: f.expected, onChange: (e) => m.onFbForm({ ...f, expected: e.target.value }), placeholder: '预期结果（可选）', 'aria-label': '预期结果', style: { ...inputStyle, flex: '1 1 140px' } }),
-            h('input', { value: f.contact, onChange: (e) => m.onFbForm({ ...f, contact: e.target.value }), placeholder: '联系方式（可选，会公开）', 'aria-label': '联系方式', style: { ...inputStyle, flex: '1 1 140px' } })),
-          h('div', { style: { fontSize: '11px', color: COL.muted, marginBottom: '5px', lineHeight: 1.5 } }, '固定附带（不可关闭）：环境信息 + 当前项目进度摘要 + 最近 20 条项目日志（安全投影，已脱敏）。后端忽略任何取消标记。证据条目不会进入反馈。'),
-          h('div', { style: { fontSize: '11px', color: COL.warn, marginBottom: '5px', lineHeight: 1.5 } }, '点击按钮后：先在本机保存草稿，并把内容与固定三项公开上传到 GitHub Issues（c27g58byzd-dev/prw，label auto-feedback）。请勿填写密钥、密码或敏感项目信息。'),
-          h('button', { type: 'button', disabled: m.saving || !m.selected, style: smallBtn, onClick: m.onSubmitFeedback }, m.saving ? '生成/上传中…' : '生成并上传（公开 Issue）'),
-          !m.selected ? h('span', { style: { marginLeft: '6px', color: COL.warn, fontSize: '11px' } }, '请先选择项目') : null,
-          m.fbResult ? h('div', { style: { marginTop: '6px', borderTop: '1px solid ' + COL.border, paddingTop: '6px' } },
-            h('div', { style: { color: COL.success, fontSize: '11.5px', wordBreak: 'break-word' } }, '本机草稿：', h('code', null, (m.fbResult.file || (m.fbResult.upload && m.fbResult.upload.draftFile) || '（草稿仅在本机）'))),
-            h('div', { style: { fontSize: '11.5px', marginTop: '2px', color: m.fbResult.upload && m.fbResult.upload.status === 'uploaded' ? COL.success : COL.warn } }, '上传状态：' + (m.fbResult.upload ? (m.fbResult.upload.status || (m.fbResult.upload.ok ? 'uploaded' : 'failed')) + (m.fbResult.upload.error ? '（' + m.fbResult.upload.error + '）' : '') : '未返回')),
-            m.fbResult.upload && m.fbResult.upload.issueUrl ? h('div', { style: { fontSize: '11.5px' } }, 'Issue：', h('a', { href: m.fbResult.upload.issueUrl, target: '_blank', rel: 'noopener noreferrer', style: { color: COL.brand } }, m.fbResult.upload.issueUrl)) : null,
-            m.fbResult.markdown || (m.fbResult.upload && m.fbResult.upload.markdown) ? h('details', { style: { marginTop: '4px' } }, h('summary', { style: { cursor: 'pointer', fontSize: '11.5px' } }, '预览反馈包'), h('textarea', { readOnly: true, value: (m.fbResult.markdown || (m.fbResult.upload && m.fbResult.upload.markdown) || ''), rows: 12, 'aria-label': '反馈包预览', style: { ...inputStyle, fontFamily: 'ui-monospace,Consolas,monospace', fontSize: '10.5px', minHeight: '150px', marginTop: '3px' } })) : null) : null)));
-      // disclaimer (view only; the gate is the consent dialog)
-      out.push(h('details', { key: 'disclaimer', style: { ...boxStyle, fontSize: '11.5px', lineHeight: 1.70, color: COL.muted } },
-        h('summary', { style: { cursor: 'pointer', fontWeight: 600 } }, '免责声明（演示文案）'),
-        h('div', { 'data-prw-disclaimer': 'true', style: { marginTop: '4px' } }, consentTerms.map((p, i) => h('p', { key: i, style: { margin: '0 0 6px' } }, p)), h('p', { style: { fontSize: '11px' } }, '条款版本 ' + (m.consent ? m.consent.termsVersion : '') + ' · hash ' + (m.consent ? String(m.consent.termsHash || '').slice(0, 16) + '…' : '') + ' · 已同意记录：' + (m.consent && m.consent.consent ? String(m.consent.consent.acceptedAt || '') : '—')))));
-      out.push(h('div', { key: 'repo', style: { fontSize: '10.5px', color: COL.muted, marginTop: '6px' } }, '源码：', h('a', { href: REPO_URL, target: '_blank', rel: 'noopener noreferrer', style: { color: COL.muted } }, 'dsh-prw ↗')));
-      return h('div', { 'data-prw-page': 'settings' }, out);
-    }
+  const s = m.status, adv = m.autoAdvance, fb = m.autoFeedback, stats = (fb && fb.stats) || {}, prefs = m.prefs || {}, rt = (adv && adv.runtime) || {}, md = m.models || {}, allowed = Array.isArray(md.allowed) ? md.allowed : [], roles = md.roles || {};
+  const consentTerms = (m.consent && Array.isArray(m.consent.terms)) ? m.consent.terms : [];
+  const out = [];
+  const advResultLabel = ({ normal: '正常（未注入）', injected: '异常 → 已注入', rate_limited: '限频跳过', error: '自检错误' })[rt.lastCheckResult] || '尚未自检';
+  const advLine = '自动推进状态：最近自检 ' + fmtClock(rt.lastCheckAt) + ' · 结果 ' + advResultLabel + ' · 下次检查 ' + fmtClock(rt.nextCheckAt) + ' · 最近异常 ' + (rt.lastError ? (fmtClock(rt.lastError.at) + ' ' + (rt.lastError.taskId || '') + ' ' + rt.lastError.reason) : '无');
+  const retryCount = (stats.rate_limited || 0) + (stats.pending || 0), failCount = stats.failed || 0;
+  const needsRetry = retryCount > 0 || failCount > 0 || (stats.label_unverified || 0) > 0 || (stats.unknown_outcome || 0) > 0 || (stats.drafted || 0) > 0;
+  out.push(h('div', { key: 'top' }, h('strong', { style: { fontSize: '14px' } }, '设置'), h('div', { style: { color: COL.muted, fontSize: '11.5px' } }, '所有开关和后台设置集中在这里；项目进度页不放设置。')));
+  // 1) run switches (3 real switches; free PRW is NOT enabled in the preview and can never be toggled on here)
+  out.push(h('div', { key: 'switches', 'data-prw-run-switches': 'true', style: boxStyle },
+    h('div', { style: { fontWeight: 700, fontSize: '12.5px', marginBottom: '4px' } }, '运行开关 ', h('span', { style: { color: COL.muted, fontWeight: 400, fontSize: '11px' } }, '3 个运行开关（免费 PRW 按项目；自动推进 / 自动上传反馈按本机 PRW）')),
+    h('label', { style: { display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12.5px', padding: '3px 0' } },
+      h('input', { type: 'checkbox', role: 'switch', 'data-prw-free-switch': 'true', checked: false, disabled: true, 'aria-disabled': 'true', 'aria-label': '免费 PRW 开关（未启用）' }),
+      h('span', { style: { fontWeight: 700 } }, '免费 PRW'), h('span', { style: { color: COL.muted } }, s && s.freePrw === true ? '旧版标记·未生效（预览版不含检测/自动分配）' : '未启用（预览版不含检测/自动分配）'), h('span', { style: { ...chipStyle } }, '本项目')),
+    m.freeError ? h('div', { role: 'status', style: { color: COL.warn, fontSize: '11px' } }, m.freeError) : null,
+    h('label', { style: { display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12.5px', padding: '3px 0' } },
+      h('input', { type: 'checkbox', role: 'switch', checked: adv ? adv.enabled === true : false, disabled: !adv || m.saving === true, onChange: (e) => m.onToggleAutoAdvance(e.target.checked), 'aria-label': '自动推进开关' }),
+      h('span', { style: { fontWeight: 700 } }, '自动推进'), h('span', { style: { color: adv && adv.enabled ? COL.success : COL.warn } }, adv ? (adv.enabled ? '已开启' : '已暂停') : '加载中'), h('span', { style: { ...chipStyle } }, '本机 PRW')),
+    h('div', { style: { color: COL.muted, fontSize: '11px', marginTop: '3px', lineHeight: 1.55 } }, '自动推进 = 插件自有的定时自动检查（看门狗）+ 超时自动拉起，默认开。关闭后只停止新的检查/注入，不影响正在运行的任务；已注入的消息不撤回；再打开不补跑关闭期间的检查。'),
+    h('div', { key: 'adv-status', 'data-prw-adv-status': 'true', style: { color: COL.muted, fontSize: '11px', marginTop: '2px', lineHeight: 1.55 } }, advLine),
+    h('div', { key: 'adv-meta', style: { color: COL.muted, fontSize: '10.5px', marginTop: '1px' } }, adv ? ('插件看门狗：' + (adv.managed ? '运行中' : '未运行') + ' · 受管旧看门狗：' + ((adv.ledger && adv.ledger.retiredCount) || 0) + ' 条（显式 id 交接）· 只监控 status.watchSessionId 绑定的任务') : '加载中'),
+    h('label', { style: { display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12.5px', padding: '3px 0' } },
+      h('input', { type: 'checkbox', role: 'switch', checked: fb ? fb.enabled === true : false, disabled: !fb || m.saving === true, onChange: (e) => m.onToggleAutoFeedback(e.target.checked), 'aria-label': '自动上传反馈开关' }),
+      h('span', { style: { fontWeight: 700 } }, '自动上传反馈'), h('span', { style: { color: fb && fb.enabled ? COL.success : COL.muted } }, fb ? (fb.enabled ? '已开启' : '已关闭') : '加载中'), h('span', { style: { ...chipStyle } }, '本机 PRW')),
+    h('div', { key: 'af-counts', 'data-prw-upload-status': 'true', style: { fontSize: '11.5px', marginTop: '2px', lineHeight: 1.6 } }, '自动上传反馈：' + (fb && fb.enabled ? '已开启' : '已关闭') + ' · 已上传 ' + (stats.uploaded || 0) + ' · 待重试 ' + retryCount + ' · 失败 ' + failCount + ' · 仅管自动采集；手动提交仍会公开上传'),
+    h('div', { style: { color: COL.muted, fontSize: '11px', lineHeight: 1.55 } }, '你手动点击“生成并上传（公开 Issue）”仍会公开上传；label / 仓库 / 凭据 / 逐条记录 / 错误码 / 对账在 后台细节 → 上传与诊断。'),
+    needsRetry ? h('div', { key: 'retry-now', style: { marginTop: '3px' } }, h('button', { type: 'button', 'data-prw-retry-feedback': 'true', style: smallBtn, disabled: m.saving === true, onClick: m.onRetryFeedback }, '立即重试'), m.retryMessage ? h('span', { style: { marginLeft: '6px', color: COL.muted, fontSize: '11px' } }, m.retryMessage) : null) : (m.retryMessage ? h('div', { key: 'retry-msg', style: { marginTop: '3px', color: COL.muted, fontSize: '11px' } }, m.retryMessage) : null)));
+  // 2) model selection card (P1 preview: manual/default only; free automatic detection/routing NOT shipped)
+  const modelSelect = (role) => {
+    const r = roles[role] || { pin: null, state: 'default' }; const cur = r.pin ? JSON.stringify(r.pin) : 'default';
+    const opts = [h('option', { key: 'default', value: 'default' }, allowed.length ? '默认（DSH 原生默认/继承）' : '默认（无可用模型列表，保持默认）')].concat(allowed.map((x, i) => h('option', { key: i, value: JSON.stringify(x) }, x.provider + ' / ' + x.model)));
+    if (r.pin && !allowed.some(x => x.provider === r.pin.provider && x.model === r.pin.model)) opts.push(h('option', { key: 'pin', value: JSON.stringify(r.pin) }, r.pin.provider + ' / ' + r.pin.model + '（不在白名单·不可用）'));
+    return h('div', { key: role, 'data-prw-model-row': role, style: { display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', fontSize: '12px', margin: '3px 0' } },
+      h('label', { htmlFor: 'prw-model-' + role, style: { fontWeight: 600, minWidth: '48px' } }, role),
+      h('select', { id: 'prw-model-' + role, value: cur, disabled: m.saving === true || md.writable === false, 'data-prw-model-role': role, 'aria-label': role + ' 模型', onChange: (e) => m.onChangeModel(role, e.target.value), style: { ...inputStyle, width: 'auto', maxWidth: '250px', fontSize: '11.5px', padding: '2px 5px' } }, opts),
+      h('span', { 'data-prw-model-state': role, style: { color: r.state === 'manual' ? COL.success : r.state === 'unavailable' ? COL.warn : COL.muted, fontSize: '11px' } }, r.state === 'manual' ? '手动固定（下一次派发生效）' : r.state === 'unavailable' ? '不可用（不在白名单，请重选）' : '默认（DSH 原生默认/继承）'));
+  };
+  out.push(h('div', { key: 'models', 'data-prw-model-card': 'true', style: boxStyle },
+    h('div', { style: { fontWeight: 700, fontSize: '12.5px' } }, '模型选择（本次 PRW 主会话） ', h('span', { style: { color: COL.muted, fontWeight: 400, fontSize: '11px' } }, '仅 PRW · daily-mode 不显示 · 本次运行有效（预览版）')),
+    h('div', { style: { color: COL.muted, fontSize: '11px', lineHeight: 1.55, margin: '3px 0' } }, '仅影响 PRW 新派发的子代理。新项目默认全部“默认”：不传模型覆盖，按 DSH 原生默认/继承规则（仅当 DSH 未设置子代理默认模型时继承调用者；PRW 不保证默认一定跟随调用者）。默认 ≠ 免费，可能收费；未开启免费 PRW 时不检测、不新增模型调用。改动只对下一次新派发生效；已创建/运行中的子代理不热换。'),
+    h('div', { key: 'lead', style: { fontSize: '12px', margin: '3px 0' } }, h('b', null, 'Lead '), h('span', { 'data-prw-lead-route': 'true' }, (md.lead && md.lead.note) || '当前路由暂不可读取（预览版不含路由观测）；请在 /model 或 composer 查看'), h('span', { style: { color: COL.muted, fontSize: '11px' } }, ' · 只读；PRW 不另建 Lead 下拉、不自动切换 Lead；不保证 Lead 免费。')),
+    modelSelect('PM'), modelSelect('Review'), modelSelect('WH'),
+    (md.allowedStatus && md.allowedStatus !== 'ok' && !md.error) ? h('div', { style: { color: COL.warn, fontSize: '11px' } }, '当前 Host 没有可用的显式模型白名单（status=' + md.allowedStatus + '）；只能使用默认。') : null,
+    md.error ? h('div', { style: { color: COL.warn, fontSize: '11px' } }, '模型选择状态读取失败：' + md.error) : null,
+    h('div', { key: 'free-status', 'data-prw-free-status': 'true', style: { color: COL.muted, fontSize: '11.5px', marginTop: '3px', lineHeight: 1.55 } }, '免费 PRW 状态：未启用（预览版不含自动检测/免费路由）· 不检测、不扫描、不调用模型、不宣称免费；请使用默认或手动模型。'),
+    h('div', { style: { color: COL.muted, fontSize: '11px', lineHeight: 1.55, marginTop: '3px' } }, '手动优先：显式手动选择 > 免费自动补位 > 原生默认继承（预览版不含免费自动补位/自动分配）。手动路由保存前与派发前都按实时 allowedModels 白名单校验；不在白名单 → 保存被拒或标为不可用并阻止新派发，不静默改默认。')));
+  // 3) display & reminders (7 real prefs merged, default collapsed)
+  out.push(h('details', { key: 'display-prefs', 'data-prw-display-prefs': 'true', style: boxStyle },
+    h('summary', { style: { cursor: 'pointer', fontWeight: 700, fontSize: '12.5px' } }, '显示与提醒 ', h('span', { style: { color: COL.muted, fontWeight: 400, fontSize: '11px' } }, '7 项本机偏好 · 默认折叠（localStorage 持久，重载恢复）')),
+    h('div', { style: { marginTop: '6px' } },
+      prefToggle('需要你决定时提醒', 'remindDecide', prefs.remindDecide !== false, prefs, m.onChangePref, '站内'),
+      prefToggle('阻塞 / 等待依赖时提醒', 'remindBlocked', prefs.remindBlocked !== false, prefs, m.onChangePref, '站内'),
+      prefToggle('项目完成时提醒', 'remindDone', prefs.remindDone !== false, prefs, m.onChangePref, '站内'),
+      prefSelect('默认页签', 'defaultTab', prefs.defaultTab || 'project', [['project', '项目进度'], ['evidence', '证据池'], ['settings', '设置'], ['board', '留言板']], m.onChangePref),
+      prefSelect('默认展开', 'defaultExpand', prefs.defaultExpand || 'current', [['current', '当前阶段'], ['none', '全部折叠']], m.onChangePref),
+      prefToggle('显示已完成阶段', 'showDonePhases', prefs.showDonePhases !== false, prefs, m.onChangePref, '本机'),
+      prefToggle('紧凑模式', 'compact', prefs.compact === true, prefs, m.onChangePref, '本机'))));
+  // 4) fixed rules (3 sentences, read-only visible)
+  out.push(h('div', { key: 'fixed', 'data-prw-fixed-rules': 'true', style: { ...boxStyle, fontSize: '11.5px', color: COL.muted, lineHeight: 1.6 } }, h('b', null, '固定规则 · 不是开关'),
+    h('p', { style: { margin: '4px 0' } }, '证据原文/凭据不进反馈：脱敏始终开启；反馈固定附带环境 + 当前项目进度摘要 + 最近 20 条日志；证据原文/凭据不进反馈；异常时自动生成本地反馈草稿（仅本机、始终开启）；关闭自动上传只写本地草稿不联网、上传失败也保留本地草稿。'),
+    h('p', { style: { margin: '4px 0' } }, '阻塞 / 需你决定 / 不可逆 / 付费 / 登录 / 跨系统：总是停下确认。'),
+    h('p', { style: { margin: '4px 0' } }, '自动拉起同一 Agent 最多 3 次 / 10 分钟；本地文档打开前确认；外链不预取；刷新固定每 5 秒。')));
+  // 5) manual feedback form (existing fields/semantics, default collapsed)
+  const f = m.fbForm;
+  out.push(h('details', { key: 'feedback-form', 'data-prw-feedback-form': 'true', style: boxStyle },
+    h('summary', { style: { cursor: 'pointer', fontWeight: 700, fontSize: '12.5px' } }, '反馈 / 遇到问题 ', h('span', { style: { color: COL.muted, fontWeight: 400, fontSize: '11px' } }, '本机草稿 + 公开 Issue · 默认折叠')),
+    h('div', { style: { marginTop: '6px' } },
+      h('div', { style: { color: COL.muted, fontSize: '11px', lineHeight: 1.55, marginBottom: '4px' } }, '字段与生产一致：类型、标题、发生了什么必填；复现步骤 / 预期结果 / 联系方式可选（联系方式会公开）。提交后先在本机保存草稿，并把内容与固定三项公开上传到 GitHub Issues（c27g58byzd-dev/prw，label auto-feedback）。'),
+      h('div', { style: { display: 'flex', gap: '5px', flexWrap: 'wrap', marginBottom: '4px' } },
+        h('select', { value: f.type, onChange: (e) => m.onFbForm({ ...f, type: e.target.value }), 'aria-label': '反馈类型', style: { ...inputStyle, flex: '0 1 120px' } }, [['bug', 'Bug / 故障'], ['feature', '功能建议'], ['usage', '使用问题'], ['other', '其他']].map(x => h('option', { key: x[0], value: x[0] }, x[1]))),
+        h('input', { value: f.title, onChange: (e) => m.onFbForm({ ...f, title: e.target.value }), placeholder: '标题（必填）', 'aria-label': '反馈标题', style: { ...inputStyle, flex: '1 1 160px' } })),
+      h('textarea', { value: f.description, onChange: (e) => m.onFbForm({ ...f, description: e.target.value }), rows: 3, placeholder: '发生了什么（必填）？', 'aria-label': '反馈描述', style: { ...inputStyle, minHeight: '60px', resize: 'vertical' } }),
+      h('div', { style: { display: 'flex', gap: '5px', flexWrap: 'wrap', marginBottom: '4px' } },
+        h('input', { value: f.steps, onChange: (e) => m.onFbForm({ ...f, steps: e.target.value }), placeholder: '复现步骤（可选）', 'aria-label': '复现步骤', style: { ...inputStyle, flex: '1 1 140px' } }),
+        h('input', { value: f.expected, onChange: (e) => m.onFbForm({ ...f, expected: e.target.value }), placeholder: '预期结果（可选）', 'aria-label': '预期结果', style: { ...inputStyle, flex: '1 1 140px' } }),
+        h('input', { value: f.contact, onChange: (e) => m.onFbForm({ ...f, contact: e.target.value }), placeholder: '联系方式（可选，会公开）', 'aria-label': '联系方式', style: { ...inputStyle, flex: '1 1 140px' } })),
+      h('div', { style: { fontSize: '11px', color: COL.muted, marginBottom: '5px', lineHeight: 1.5 } }, '固定附带（不可关闭）：环境信息 + 当前项目进度摘要 + 最近 20 条项目日志（安全投影，已脱敏）。后端忽略任何取消标记。证据条目不会进入反馈。'),
+      h('div', { style: { fontSize: '11px', color: COL.warn, marginBottom: '5px', lineHeight: 1.5 } }, '点击按钮即公开上传；请勿填写密钥、密码或敏感项目信息。只有你点击此按钮才会提交你填写的内容；每次逻辑提交有独立 submissionId。'),
+      h('button', { type: 'button', className: 'fb-btn', disabled: m.saving || !m.selected, style: smallBtn, onClick: m.onSubmitFeedback }, m.saving ? '生成/上传中…' : '生成并上传（公开 Issue）'),
+      !m.selected ? h('span', { style: { marginLeft: '6px', color: COL.warn, fontSize: '11px' } }, '请先选择项目') : null,
+      m.fbResult ? h('div', { style: { marginTop: '6px', borderTop: '1px solid ' + COL.border, paddingTop: '6px' } },
+        h('div', { style: { color: COL.success, fontSize: '11.5px', wordBreak: 'break-word' } }, '本机草稿：', h('code', null, (m.fbResult.file || (m.fbResult.upload && m.fbResult.upload.draftFile) || '（草稿仅在本机）'))),
+        h('div', { style: { fontSize: '11.5px', marginTop: '2px', color: m.fbResult.upload && m.fbResult.upload.status === 'uploaded' ? COL.success : COL.warn } }, '上传状态：' + (m.fbResult.upload ? (m.fbResult.upload.status || '—') : '未上传（仅本机草稿）') + (m.fbResult.upload && m.fbResult.upload.error ? (' · ' + m.fbResult.upload.error) : '')),
+        m.fbResult.upload && m.fbResult.upload.issueUrl ? h('div', { style: { fontSize: '11.5px' } }, 'Issue：', h('a', { href: m.fbResult.upload.issueUrl, target: '_blank', rel: 'noopener noreferrer', style: { color: COL.brand } }, m.fbResult.upload.issueUrl)) : null,
+        m.fbResult.markdown || (m.fbResult.upload && m.fbResult.upload.markdown) ? h('details', { style: { marginTop: '4px' } }, h('summary', { style: { cursor: 'pointer', fontSize: '11.5px' } }, '预览反馈包'), h('pre', { style: { whiteSpace: 'pre-wrap', wordBreak: 'break-word', fontSize: '11px', margin: '4px 0' } }, (m.fbResult.markdown || m.fbResult.upload.markdown).slice(0, 12000))) : null) : null)));
+  // 6) backstage (default collapsed): run log, upload diagnostics, log form, review rules, raw events
+  const records = deriveRunRecords(m.logs || [], rt, m.watchdogLog || []);
+  const runLog = h('details', { key: 'runlog', 'data-prw-runlog': 'true', style: { marginBottom: '6px' } },
+    h('summary', { style: { cursor: 'pointer', fontWeight: 600, fontSize: '12px' } }, '运行记录 ', h('span', { style: { color: COL.muted, fontWeight: 400, fontSize: '11px' } }, '时间 / 类型 / 结论 / 摘要 · 默认折叠 · 正常心跳不进入对话')),
+    h('div', { style: { marginTop: '4px' } }, h('div', { style: { color: COL.muted, fontSize: '11px', marginBottom: '4px', lineHeight: 1.5 } }, '用户对话里只发一句简报（结论 + 关键数字 + 侧栏入口）；详细内容、证据与关联文件统一留在这里和 task 文件。正常看门狗心跳不产生聊天消息；真正异常的内部工作提示保留。'),
+      records.length ? records.map((r, i) => h('details', { key: i, 'data-prw-run-item': 'true', style: { margin: '2px 0' } }, h('summary', { style: { cursor: 'pointer', fontSize: '11.5px' } }, r.time + ' · ' + r.type + ' · ' + (r.result || '—') + ' · ' + String(r.summary || '').slice(0, 120)), h('div', { style: { fontSize: '11px', color: COL.muted, lineHeight: 1.6, marginLeft: '8px' } }, r.detail || '（无详情）', r.files && r.files.length ? h('div', null, '关联文件：' + r.files.join(' · ')) : null))) : h('div', { style: { color: COL.muted, fontSize: '11px' } }, '暂无运行记录（尚未写入带 data.kind=run-record 的日志）')));
+  const recs = Array.isArray(fb && fb.records) ? fb.records : [];
+  const uploadDiag = h('details', { key: 'uploadDiag', 'data-prw-upload-diag': 'true', style: { marginBottom: '6px' } },
+    h('summary', { style: { cursor: 'pointer', fontWeight: 600, fontSize: '12px' } }, '上传与诊断 ', h('span', { style: { color: COL.muted, fontWeight: 400, fontSize: '11px' } }, 'label / 凭据 / 逐条记录 / 错误码 / 对账 · 默认折叠')),
+    h('div', { style: { marginTop: '4px', fontSize: '11.5px', lineHeight: 1.6 } },
+      h('div', null, '目标：GitHub Issues · c27g58byzd-dev/prw · label auto-feedback'),
+      h('div', null, fb && fb.tokenAvailable ? ('凭据：本机凭据可用（' + (fb.tokenSource || 'local') + '）') : '凭据：本机凭据不可用：上传会失败并保留本地草稿'),
+      h('div', null, '计数：已上传 ' + (stats.uploaded || 0) + ' · 待重试 ' + retryCount + ' · 失败 ' + failCount + ' · label 未验证 ' + (stats.label_unverified || 0) + ' · 未知结果 ' + (stats.unknown_outcome || 0) + ' · 本地草稿 ' + (stats.drafted || 0)),
+      stats.lastErrorCode ? h('div', { style: { color: COL.warn } }, '最近错误码：' + stats.lastErrorCode) : h('div', null, '最近错误码：无'),
+      stats.lastIssueUrl ? h('div', null, '最近 Issue：', h('a', { href: stats.lastIssueUrl, target: '_blank', rel: 'noopener noreferrer', style: { color: COL.brand } }, stats.lastIssueUrl)) : h('div', null, '最近 Issue：—'),
+      stats.nextRetryAt ? h('div', null, '下次重试：' + new Date(stats.nextRetryAt).toISOString()) : h('div', null, '下次重试：—'),
+      recs.length ? h('div', { 'data-prw-upload-records': 'true', style: { marginTop: '4px' } }, recs.slice(0, 50).map(r => h('div', { key: r.fingerprint, 'data-prw-upload-record': r.fingerprint, style: { borderTop: '1px solid ' + COL.border, padding: '3px 0' } }, h('code', null, r.fingerprint), ' · ' + r.status + (r.lastError ? ' · ' + r.lastError : ''), r.issueUrl ? h('span', null, ' · ', h('a', { href: r.issueUrl, target: '_blank', rel: 'noopener noreferrer', style: { color: COL.brand } }, 'Issue')) : null, r.draftFile ? h('span', { style: { color: COL.muted } }, ' · 草稿 ' + String(r.draftFile).split(/[\\/]/).pop()) : null, r.status === 'uploaded' ? null : h('div', { style: { display: 'flex', gap: '5px', flexWrap: 'wrap', marginTop: '2px' } }, h('button', { type: 'button', 'data-retry-record': r.fingerprint, disabled: m.saving === true, style: smallBtn, onClick: () => m.onRetryRecord && m.onRetryRecord(r.fingerprint, false) }, r.status === 'unknown_outcome' ? '对账（搜索已有 Issue）' : '重试这一条'), (r.status === 'unknown_outcome' && r.repostNotBefore && Date.now() >= r.repostNotBefore) ? h('button', { type: 'button', 'data-confirm-repost': r.fingerprint, disabled: m.saving === true, style: { ...smallBtn, background: COL.warn, borderColor: COL.warn, color: '#1a1a1a' }, onClick: () => m.onRetryRecord && m.onRetryRecord(r.fingerprint, true) }, '仍未找到，我确认再新建一条（可能重复）') : null)))) : h('div', { style: { color: COL.muted } }, '逐条记录：无待处理记录'),
+      h('div', { style: { color: COL.muted, fontSize: '11px', marginTop: '3px' } }, '覆盖范围：模型/工具请求错误（所有模式）、超时、绑定任务失败（独立 60 秒采样）、看门狗异常、Host 未预期异常、手动提交的反馈。不覆盖：界面渲染层崩溃、DSH 核心/系统崩溃、其他应用、作为普通工具结果返回的错误。')));
+  out.push(h('details', { key: 'backstage', 'data-prw-backstage': 'true', style: boxStyle },
+    h('summary', { style: { cursor: 'pointer', fontWeight: 700, fontSize: '12.5px' } }, '后台细节（默认收起，不占主界面）'),
+    h('div', { style: { marginTop: '6px' } },
+      h('div', { style: { color: COL.muted, fontSize: '11px', marginBottom: '4px' } }, '这里才放流程/实现细节：角色、流程词、原始事件与日志、哈希、内部调度方式。'),
+      runLog, uploadDiag,
+      h('form', { onSubmit: m.onSubmitLog, style: { marginBottom: '6px' } },
+        h('div', { style: { fontWeight: 600, fontSize: '12px', marginBottom: '3px' } }, '记一条项目日志'),
+        h('div', { style: { display: 'flex', gap: '5px', flexWrap: 'wrap', marginBottom: '4px' } },
+          h('input', { value: m.logForm.actor, onChange: (e) => m.onLogForm({ ...m.logForm, actor: e.target.value }), placeholder: '角色/来源', 'aria-label': '日志角色', style: { ...inputStyle, flex: '0 1 90px' } }),
+          h('select', { value: m.logForm.type, onChange: (e) => m.onLogForm({ ...m.logForm, type: e.target.value }), 'aria-label': '日志类型', style: { ...inputStyle, flex: '0 1 110px' } }, ['decision', 'stage', 'review', 'issue', 'watchdog', 'feedback', 'task', 'project', 'model'].map(t => h('option', { key: t, value: t }, t)))),
+        h('input', { value: m.logForm.message, onChange: (e) => m.onLogForm({ ...m.logForm, message: e.target.value }), placeholder: '发生了什么？', 'aria-label': '日志内容', style: { ...inputStyle, marginBottom: '4px' } }),
+        h('div', { style: { display: 'flex', gap: '5px', flexWrap: 'wrap' } },
+          h('input', { value: m.logForm.evidence, onChange: (e) => m.onLogForm({ ...m.logForm, evidence: e.target.value }), placeholder: '证据路径（可选）', 'aria-label': '证据', style: { ...inputStyle, flex: '1 1 120px' } }),
+          h('button', { type: 'submit', disabled: m.saving || !m.logForm.message.trim(), style: smallBtn }, m.saving ? '记录中…' : '记录'))),
+      h('div', { style: { fontWeight: 600, fontSize: '12px', margin: '6px 0 3px' } }, '项目日志（最近 ' + (m.logs ? m.logs.length : 0) + ' 条）'),
+      (m.logs && m.logs.length) ? h('ul', { style: { listStyle: 'none', padding: 0, margin: 0, maxHeight: '220px', overflowY: 'auto', fontSize: '11.5px' } }, m.logs.map((e, i) => h('li', { key: i, style: { padding: '3px 0', borderTop: i ? '1px solid ' + COL.border : 'none', color: COL.muted } }, (e.ts || '') + ' · ' + (e.actor || '') + ' · ' + e.type + ' · ' + String(e.message || '').slice(0, 200)))) : h('div', { style: { color: COL.muted, fontSize: '11px' } }, '暂无日志'),
+      h('form', { onSubmit: m.onSaveRules, style: { marginTop: '6px' } },
+        h('label', { htmlFor: 'prw-review-rules', style: { fontWeight: 600, display: 'block', fontSize: '12px', marginBottom: '3px' } }, '自定义 Review 规则（本项目）'),
+        h('textarea', { id: 'prw-review-rules', value: m.rulesText, onChange: (e) => m.onRulesText(e.target.value), rows: 4, placeholder: '每行一条。只能加严，不可放宽已通过方案、官方手册或安全底线。', style: { ...inputStyle, minHeight: '70px', resize: 'vertical', fontFamily: 'inherit' } }),
+        h('div', { style: { display: 'flex', gap: '6px', alignItems: 'center', marginTop: '4px' } },
+          h('button', { type: 'submit', disabled: m.saving, style: smallBtn }, m.saving ? '保存中…' : '保存 Review 规则'),
+          m.rulesSaved ? h('span', { style: { color: COL.success, fontSize: '11px' } }, '已保存') : h('span', { style: { color: COL.muted, fontSize: '11px' } }, '保存到 REVIEW-RULES.md'))))));
+  // disclaimer (view only; the gate is the consent dialog)
+  out.push(h('details', { key: 'disclaimer', style: { ...boxStyle, fontSize: '11.5px', lineHeight: 1.70, color: COL.muted } },
+    h('summary', { style: { cursor: 'pointer', fontWeight: 600 } }, '免责声明（演示文案）'),
+    h('div', { 'data-prw-disclaimer': 'true', style: { marginTop: '4px' } }, consentTerms.map((p, i) => h('p', { key: i, style: { margin: '0 0 6px' } }, p)), h('p', { style: { fontSize: '11px' } }, '条款版本 ' + ((m.consent && m.consent.termsVersion) || '—') + ' · SHA-256 ' + ((m.consent && m.consent.termsHash) || '—') + '。首次使用/版本变化须同意；记录存本机 consent.json。'))));
+  out.push(h('div', { key: 'repo', style: { fontSize: '10.5px', color: COL.muted, marginTop: '6px' } }, '源码：', h('a', { href: REPO_URL, target: '_blank', rel: 'noopener noreferrer', style: { color: COL.brand } }, 'dsh-prw ↗')));
+  return h('div', { 'data-prw-page': 'settings' }, out);
+}
 
-    function renderBoardPage(m) {
+function renderBoardPage(m) {
       const msgs = Array.isArray(m.board && m.board.messages) ? m.board.messages : [];
       const filtered = Array.isArray(m.board && m.board.filtered) ? m.board.filtered : [];
       const kindLabel = { idea: '建议', bug: '问题', question: '提问' };
@@ -546,6 +613,8 @@ window.__ModuleLoader__.load({
       const [board, setBoard] = useState({ messages: [], filtered: [] });
       const [autoAdvance, setAutoAdvance] = useState(null);
       const [autoFeedback, setAutoFeedback] = useState(null);
+  const [models, setModels] = useState(null);
+  const [freeError, setFreeError] = useState('');
       const [prefs, setPrefs] = useState(() => loadPrefs());
       const [tab, setTabState] = useState(() => { const p = loadPrefs(); return ['project', 'evidence', 'settings', 'board'].includes(p.defaultTab) ? p.defaultTab : 'project'; });
       const [loading, setLoading] = useState(true);
@@ -590,7 +659,10 @@ window.__ModuleLoader__.load({
         try { const a = await api.getAutoAdvance(sid); setAutoAdvance(a); } catch (e) { if (e && e.code === 'consent_required') loadConsent(); }
         try { const f = await api.getAutoFeedback(sid); setAutoFeedback(f); } catch (e) { if (e && e.code === 'consent_required') loadConsent(); }
       }, [sid, loadConsent]);
-      const loadTasks = useCallback(async () => {
+      const loadModels = useCallback(async () => {
+    try { const r = await api.getModels(sid); setModels(r); } catch (e) { setModels({ ok: false, error: String(e.message || e), allowed: [], roles: {} }); if (e && e.code === 'consent_required') loadConsent(); }
+  }, [sid, loadConsent]);
+  const loadTasks = useCallback(async () => {
         try {
           const res = await api.getTasks(sid); const ts = res.tasks || []; setTasks(ts); setError('');
           const prev = selectedRef.current;
@@ -603,8 +675,8 @@ window.__ModuleLoader__.load({
       const refreshAll = useCallback(async () => {
         const id = await loadTasks();
         const cur = id || selectedRef.current;
-        await Promise.all([loadSelected(cur), loadEvidence(cur), loadBoard(), loadAuto()]);
-      }, [loadTasks, loadSelected, loadEvidence, loadBoard, loadAuto]);
+        await Promise.all([loadSelected(cur), loadEvidence(cur), loadBoard(), loadAuto(), loadModels()]);
+      }, [loadTasks, loadSelected, loadEvidence, loadBoard, loadAuto, loadModels]);
 
       // initial consent read
       useEffect(() => {
@@ -644,8 +716,19 @@ window.__ModuleLoader__.load({
       }
 
       // ----- business handlers (only reachable after consent accepted) -----
-      async function toggleFreePrw(enabled) { if (!selected) return; setSaving(true); setError(''); try { await api.setFreePrw(selected, sid, enabled); await loadSelected(selected); } catch (e) { setError(String(e.message || e)); } finally { setSaving(false); } }
-      async function toggleAutoAdvance(enabled) { setSaving(true); setError(''); try { const a = await api.setAutoAdvance(sid, enabled); setAutoAdvance({ ...(autoAdvance || {}), ...a }); } catch (e) { setError(String(e.message || e)); } finally { setSaving(false); } }
+      async function toggleFreePrw(enabled) {
+    if (!selected) return; setSaving(true); setError(''); setFreeError('');
+    try { const r = await api.setFreePrw(selected, sid, enabled); if (enabled && r && r.ok === false) setFreeError(String(r.error || '免费 PRW 未启用')); await loadSelected(selected); }
+    catch (e) { setFreeError(String(e.message || e)); }
+    setSaving(false);
+  }
+  async function changeModel(role, value) {
+    setSaving(true); setError('');
+    try { let route = 'default'; if (value && value !== 'default') { try { route = JSON.parse(value); } catch { route = value; } } const r = await api.saveModel(sid, role, route); setModels(r); }
+    catch (e) { setError(String(e.message || e)); try { const r = await api.getModels(sid); setModels(r); } catch { /* ignore */ } }
+    setSaving(false);
+  }
+  async function toggleAutoAdvance(enabled) { setSaving(true); setError(''); try { const a = await api.setAutoAdvance(sid, enabled); setAutoAdvance({ ...(autoAdvance || {}), ...a }); } catch (e) { setError(String(e.message || e)); } finally { setSaving(false); } }
       async function toggleAutoFeedback(enabled) { setSaving(true); setError(''); try { const a = await api.setAutoFeedback(sid, enabled); setAutoFeedback(a); } catch (e) { setError(String(e.message || e)); } finally { setSaving(false); } }
       async function retryFeedbackNow() { setSaving(true); setRetryMessage(''); try { const r = await api.retryFeedback(sid); const rs = r.results || []; setRetryMessage(r.ok ? ('已重试/对账 ' + rs.length + ' 条' + (rs.length ? '（' + rs.map(x => (x.status || 'skipped')).join(', ') + '）' : '')) : '重试未完成'); const f = await api.getAutoFeedback(sid); setAutoFeedback(f); } catch (e) { setRetryMessage('重试失败：' + String(e.message || e)); } finally { setSaving(false); } }
       async function retryRecord(fp, confirmRepost) { setSaving(true); setRetryMessage(''); try { const r = await api.retryFeedback(sid, fp, confirmRepost === true); const x = r.result || {}; setRetryMessage('结果：' + (x.status || '已完成') + (x.error ? '（' + x.error + '）' : '') + (x.needsConfirm ? ' · 需要二次确认' : '') + (x.reconcile ? ' · 对账 ' + x.reconcile : '')); const f = await api.getAutoFeedback(sid); setAutoFeedback(f); } catch (e) { setRetryMessage('重试失败：' + String(e.message || e)); } finally { setSaving(false); } }
@@ -720,13 +803,13 @@ window.__ModuleLoader__.load({
           status: s, fullExecution: rawExec, execution: derivedItems, loading, selected, prefs, phaseOpen, groupOpen, planOpen,
           onTogglePhase: (id) => setPhaseOpen((p) => ({ ...p, [id]: !(p[id] !== undefined ? p[id] === true : (derivedItems ? activePhaseIndex(derivedItems) === derivedItems.findIndex(x => String(x.id) === String(id)) : false)) })),
           onToggleGroup: (id) => setGroupOpen((p) => ({ ...p, [id]: !(p[id] === true) })),
-          onTogglePlan: () => setPlanOpen((v) => !v), onEvidenceJump: jumpEvidence,
+          onTogglePlan: () => setPlanOpen((v) => !v), onEvidenceJump: jumpEvidence, onOpenRunLog: openRunLog,
         });
       } else if (currentTab === 'evidence') {
         page = renderEvidencePage({ evidence: evidenceError ? null : evidence, evidenceError, loading, ui: { evSummaryOpen, evLinksOpen }, onToggleEvidenceSummary: toggleEvidenceSummary, onToggleEvidenceLinks: toggleEvidenceLinks, onRequestOpen: requestOpenLocal });
       } else if (currentTab === 'settings') {
         page = renderSettingsPage({
-          status: s, prefs, autoAdvance, autoFeedback, consent, saving, retryMessage, logs, logForm, rulesText, rulesSaved, selected, fbForm, fbResult: fbForm.result,
+          status: s, prefs, autoAdvance, autoFeedback, consent, saving, retryMessage, models, freeError, watchdogLog: (data && data.watchdogLog) || [], onChangeModel: changeModel, logs, logForm, rulesText, rulesSaved, selected, fbForm, fbResult: fbForm.result,
           onChangePref: changePref, onToggleFreePrw: toggleFreePrw, onToggleAutoAdvance: toggleAutoAdvance, onToggleAutoFeedback: toggleAutoFeedback, onRetryFeedback: retryFeedbackNow, onRetryRecord: retryRecord,
           onSubmitLog: submitLog, onLogForm: setLogForm, onSaveRules: saveRules, onRulesText: (v) => { setRulesText(v); setRulesSaved(false); }, onFbForm: (next) => setFbForm(next), onSubmitFeedback: submitFeedback,
         });
@@ -741,7 +824,8 @@ window.__ModuleLoader__.load({
     }
 
     // Header button factory: only the explicit daily-mode preset suppresses the PRW entry.
-    function makeHeaderButton(ctx) {
+    function openRunLog() { setTabState('settings'); setTimeout(() => { try { const r = document.querySelector('[data-prw-runlog]'); const b = document.querySelector('[data-prw-backstage]'); if (r) r.open = true; if (b) b.open = true; } catch { /* ignore */ } }, 30); }
+  function makeHeaderButton(ctx) {
       return function HeaderButton(props) {
         const useSessions = props && props.useSessions;
         const preset = typeof useSessions === 'function' ? useSessions((state) => sessionPresetOf(state, props ? props.sessionId : '')) : undefined;
@@ -759,7 +843,7 @@ window.__ModuleLoader__.load({
         ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({ name: 'sidebar.right.pane.tab', key: 'prw:progress' }, ProgressPanel));
         ctx.slots.inject('conversation.session.header.actions', () => ctx.slots.register({ name: 'conversation.session.header.actions', id: 'prw-progress-open', order: 50, label: '项目进度' }, HeaderButton));
       },
-      __test: {
+      __test: { deriveRunRecords, deriveOutputChecks, renderOutputChecks, ocShortTitle, fmtClock, fmtLogTime,
         sessionPresetOf, isDailyModeSessionPreset, ProgressPanel, PrwProgressBody, makeHeaderButton,
         derivePlan, overallPct, activePhaseIndex, indexTasks, canonicalKeyOf, evidenceAddress, consentMode, canAcceptConsent, nextConsentUi,
         renderConsentGate, renderProjectPage, renderEvidencePage, renderEvidenceLink, renderConfirmGate, renderSettingsPage, renderBoardPage,

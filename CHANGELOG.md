@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.4.0-preview.1 — preview (published to npm beta, 2026-12-28)
+
+- Settings page simplification per SETTINGS-PLAN-FROZEN (3 switches, compact auto-advance status, counts-only upload + retry only when needed, 7 prefs folded, 3 fixed-rule sentences, manual feedback folded, backstage with run log/upload diagnostics/log form/Review rules; planned groups removed).
+- Model selection card: Lead readonly (route not observable in preview), PM/Review/WH manual pins in memory per live PRW root, live allowedRoutes whitelist, `agentOptions` passed on prw_delegate (manual only); default = DSH native default/inherit; restart resets; Lead never written.
+- FREE PRW: **not shipped in preview**: `/free-prw enabled:true` → `{ok:false, code:'free_detector_unavailable'}`; no scanning, no verified grant, switch disabled/unavailable; old status.freePrw=true labelled legacy/not effective. Full detector/fast 300s check/auto routing = P2, not implemented.
+- Watchdog/run log (v2.1): runtime {lastCheckAt,lastCheckResult,nextCheckAt,lastHeartbeatResult,heartbeatLogAt,lastError,lastFiredAt,recent}; normal ticks never call followup/onWatchdogAnomaly; injected retains onWatchdogAnomaly; independent `$DSH_HOME/prw/watchdog-log.jsonl` (heartbeats throttled 30min/state change; never pollutes task log/stale); `POST /log` optional `data` ≤8192 chars (redacted); run-record convention; `/task` returns task watchdogLog; GET/POST auto-advance include safe runtime.
+- Outputs/checks: `status.outputChecks.items` structured groups (outputs/verified/unverified/boundaries) or legacy strings → short-title rows (max 5/group + 还有 N 条), counts summary, default collapsed; long detail stays in backstage/run log.
+- Included: G1 instruction updates (skill §14 + free-rule narrowing, four role prompts BRIEF REPORTING, cordis PRW persona line, global AGENTS) and docs/SIDEBAR-V2 v2.2 contract. Still NOT in preview: free auto-detection / 300s fast check / auto routing / route observation (P2); npm publish; git commit (Lead API push). Dedicated tests for delegate agentOptions, host /models negative controls and shared store ARE included and passing (196/196). Terms unchanged 2026-12-28.2 / 442b10e3…a3a2.
+
+
 ## Unreleased — owner migration to c27g58byzd-dev/prw (2026-12-28)
 
 - All active repository references move to **`c27g58byzd-dev/prw`** (new public repo; `auto-feedback` label created HTTP 201; real upload token stored locally, never printed).

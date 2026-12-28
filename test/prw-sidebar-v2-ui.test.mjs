@@ -220,64 +220,105 @@ test("local open confirmation gate: disclosure text (localStorage path, not offl
   assert.ok(/function confirmOpenLocal\(\) \{\s*const item = confirmItem; setConfirmItem\(null\);/.test(SOURCE));
 });
 
-test("settings page: exactly 3 real switches + planned rows disabled; fixed rules; display prefs/reminders as real local controls; disclaimer details; feedback fixed note without include* checkboxes; auto-upload status/retry", () => {
+test("settings page (P1 preview): 3 real switches (free disabled/honest) + compact adv status + counts-only upload + folded prefs/rules/feedback/backstage run-log+diagnostics + model card; no planned rows; no 全员/永久免费 claims", () => {
   const prefs = { ...T.DEFAULT_PREFS, defaultTab: "evidence", compact: true };
-  const consent = { status: "accepted", termsVersion: "2026-12-28.2", termsHash: "a".repeat(64), terms: ["1. 开发辅助工具：不保证结果，不构成专业建议。", "2. 禁止违法用途：诈骗、洗钱、赌博等。", "3. 用户自行负责。", "4. 持牌专业审查。", "5. 非法律意见，发布前专业审阅。"], consent: { acceptedAt: "2026-12-28T10:00:00+08:00" } };
+  const consent = { status: "accepted", termsVersion: "2026-12-28.2", termsHash: "a".repeat(64), terms: ["1. 开发辅助工具：不保证结果，不构成专业建议。", "2. 禁止违法用途：诈骗、洗钱、赌博等。", "3. 用户自行负责。", "4. 持牌专业审查。", "5. 非法律意见，发布前专业审阅。"], consent: { acceptedAt: "t" } };
   const fbForm = { type: "bug", title: "", description: "", steps: "", expected: "", contact: "", submissionId: "11111111-1111-4111-8111-111111111111", result: null };
+  const at = 1798429500000;
   const m = {
     status: { title: "Demo", stage: "build", percent: 30, freePrw: true }, prefs, consent,
-    autoAdvance: { enabled: true, managed: true, ledger: { retiredCount: 1 } },
-    autoFeedback: { enabled: true, tokenAvailable: true, tokenSource: "desktop-token", stats: { uploaded: 2, failed: 1, rate_limited: 1, label_unverified: 1, unknown_outcome: 1, drafted: 1, lastErrorCode: "http_401", lastIssueUrl: "https://github.com/c27g58byzd-dev/prw/issues/7" }, records: [{ fingerprint: "abcdef0123456789", module: "agent-error", kind: "agent-error", manual: false, status: "unknown_outcome", lastError: "network_error", repostNotBefore: 1, nextRetryAt: 1, issueUrl: null, draftFile: "C:\\tmp\\auto-feedback-draft.md", rateRetries: 0, labelAttempts: 0, attempts: 1 }, { fingerprint: "0123456789abcdef", module: "agent-error", kind: "agent-error", manual: false, status: "failed", lastError: "http_401", repostNotBefore: null, nextRetryAt: null, issueUrl: null, draftFile: "C:\\tmp\\failed-draft.md", rateRetries: 0, labelAttempts: 0, attempts: 1 }, { fingerprint: "fedcba9876543210", module: "manual", kind: "manual", manual: true, status: "uploaded", lastError: null, repostNotBefore: null, nextRetryAt: null, issueUrl: "https://github.com/c27g58byzd-dev/prw/issues/8", draftFile: null, rateRetries: 0, labelAttempts: 0, attempts: 1 }] },
-    saving: false, retryMessage: "已重试：1 条", logs: [{ ts: "t", actor: "pm", type: "task", message: "m" }], logForm: { actor: "Lead", type: "decision", message: "", evidence: "" }, rulesText: "规则 A", rulesSaved: true, selected: "demo", fbForm, fbResult: null,
-    onChangePref() {}, onToggleFreePrw() {}, onToggleAutoAdvance() {}, onToggleAutoFeedback() {}, onRetryFeedback() {}, onRetryRecord() {}, onSubmitLog() {}, onLogForm() {}, onSaveRules() {}, onRulesText() {}, onFbForm() {}, onSubmitFeedback() {},
+    autoAdvance: { enabled: true, managed: true, ledger: { retiredCount: 1 }, runtime: { lastCheckAt: at, lastCheckResult: "normal", nextCheckAt: at + 300000, lastError: { at: at - 1000, taskId: "demo", reason: "rate_limited" }, lastFiredAt: null, recent: [] } },
+    autoFeedback: { enabled: true, tokenAvailable: true, tokenSource: "desktop-token", stats: { uploaded: 2, failed: 1, rate_limited: 1, label_unverified: 1, unknown_outcome: 1, drafted: 1, lastErrorCode: "http_401", lastIssueUrl: "https://github.com/c27g58byzd-dev/prw/issues/7" }, records: [{ fingerprint: "abcdef0123456789", status: "unknown_outcome", lastError: "network_error", repostNotBefore: 1, issueUrl: null, draftFile: "C:\\\\tmp\\\\auto-feedback-draft.md" }, { fingerprint: "0123456789abcdef", status: "failed", lastError: "http_401", draftFile: "C:\\\\tmp\\\\failed-draft.md" }] },
+    models: { ok: true, allowed: [{ provider: "provA", model: "fast-1" }], allowedStatus: "ok", writable: true, roles: { PM: { pin: null, state: "default" }, Review: { pin: { provider: "provA", model: "fast-1" }, state: "manual" }, WH: { pin: null, state: "default" } }, lead: { readonly: true, route: null, note: "当前路由暂不可读取（预览版不含路由观测）；请在 /model 或 composer 查看" }, free: { state: "unavailable" } },
+    saving: false, retryMessage: "已重试：1 条", logs: [{ ts: "2026-12-28T15:10:00+08:00", actor: "lead", type: "review", message: "产物门 PASS 90.6", data: { kind: "run-record", runType: "Review", result: "pass", summary: "PASS 90.6/100", detail: "五维明细", files: ["reviews/x.md"] } }],
+    logForm: { actor: "Lead", type: "decision", message: "", evidence: "" }, rulesText: "规则 A", rulesSaved: true, fbForm, fbResult: null,
+    onChangePref() {}, onToggleFreePrw() {}, onToggleAutoAdvance() {}, onToggleAutoFeedback() {}, onRetryFeedback() {}, onRetryRecord() {}, onSubmitLog() {}, onLogForm() {}, onSaveRules() {}, onRulesText() {}, onFbForm() {}, onSubmitFeedback() {}, onChangeModel() {},
   };
   const tree = T.renderSettingsPage(m); const t = text(tree); const json = JSON.stringify(tree);
-  // per-record reconciliation UI: unknown_outcome -> reconcile button + (cooldown elapsed) explicit confirm-repost button; failed -> single retry
-  for (const k of ["abcdef0123456789", "对账（搜索已有 Issue）", "仍未找到，我确认再新建一条（可能重复）", "重试这一条", "auto-feedback-draft.md", "0123456789abcdef", "failed-draft.md", "http_401", "fedcba9876543210"]) assert.ok(t.includes(k), `upload records UI shows ${k}`);
-  assert.ok(findNodes(tree, n => n.type === "a" && n.props.href === "https://github.com/c27g58byzd-dev/prw/issues/8").length >= 1, "uploaded record stays visible with its Issue link");
-  const confirmBtn = findNodes(tree, n => n.type === "button" && n.props["data-confirm-repost"] === "abcdef0123456789")[0];
-  assert.ok(confirmBtn, "confirm-repost button is a real clickable control for unknown_outcome after the 24h cooldown");
-  assert.equal(typeof confirmBtn.props.onClick, "function");
   const switches = findNodes(tree, n => n.type === "input" && n.props.role === "switch");
   assert.equal(switches.length, 3, "exactly three real run switches");
-  const labels = switches.map(s => s.props["aria-label"]);
-  assert.deepEqual(labels, ["免费 PRW 开关", "自动推进开关", "自动上传反馈开关"]);
-  assert.equal(switches.every(s => s.props.disabled === false), true);
-  assert.equal(switches[0].props.checked, true); assert.equal(switches[1].props.checked, true); assert.equal(switches[2].props.checked, true);
-  // planned rows: not inputs, aria-disabled, opacity, 规划中
-  const planned = findNodes(tree, n => n.props && n.props["data-planned"] === "true");
-  assert.ok(planned.length >= 10);
-  assert.equal(planned.every(p => p.props["aria-disabled"] === "true" && p.props.style.opacity === 0.55), true);
-  const plannedTexts = planned.map(p => text(p)).join("|");
-  for (const k of ["自动推进目标", "无人值守时段", "反馈草稿保留", "阶段摘要 / 每日汇总", "项目日志保留", "自动清理失效证据条目", "无人值守自动执行", "每日最多自动重试", "规划中"]) assert.ok(plannedTexts.includes(k), `planned placeholder: ${k}`);
-  assert.equal(planned.some(p => JSON.stringify(p).includes('"type":"checkbox"') || JSON.stringify(p).includes('"type":"text"')), false, "planned rows have no clickable inputs");
-  // real local prefs controls
-  const prefInputs = findNodes(tree, n => n.type === "input" && n.props["data-pref"]);
-  assert.equal(prefInputs.length, 5, "3 reminders + showDonePhases + compact (selects handled separately)");
-  const prefSelects = findNodes(tree, n => n.type === "select" && n.props["data-pref"]);
-  assert.equal(prefSelects.map(s => s.props["data-pref"]).sort().join(","), "defaultExpand,defaultTab");
-  assert.equal(prefSelects.find(s => s.props["data-pref"] === "defaultTab").props.value, "evidence");
-  assert.equal(prefInputs.find(s => s.props["data-pref"] === "compact").props.checked, true);
-  // fixed rules + upload status/retry + label/repo
-  for (const k of ["固定规则 · 不是开关", "脱敏始终开启", "固定附带 环境 + 当前项目进度摘要 + 最近 20 条项目日志（不可关闭）", "刷新固定每 5 秒", "已上传 2", "失败 1", "label 未验证 1", "最近错误码：http_401", "立即重试 / 对账", "已重试：1 条", "本机凭据可用（desktop-token）", "auto-feedback", "c27g58byzd-dev/prw"]) assert.ok(t.includes(k), `settings shows ${k}`);
-  assert.ok(t.includes("仅管自动采集；你手动点击“生成并上传（公开 Issue）”仍会公开上传"));
-  // auto-upload BLOCKED state when no token
+  assert.deepEqual(switches.map(x => x.props["aria-label"]), ["免费 PRW 开关（未启用）", "自动推进开关", "自动上传反馈开关"]);
+  assert.equal(switches[0].props.checked, false); assert.equal(switches[0].props.disabled, true, "free PRW is never enableable in P1 preview");
+  assert.equal(switches[1].props.checked, true); assert.equal(switches[2].props.checked, true); assert.equal(switches[1].props.disabled, false);
+  assert.equal(findNodes(tree, n => n.props && n.props["data-planned"] === "true").length, 0, "no planned rows");
+  assert.equal(t.includes("规划中"), false); assert.equal(t.includes("免费优先"), false, "never claim free priority/active");
+  assert.ok(t.includes("旧版标记·未生效"), "old status.freePrw=true is labelled legacy/not effective");
+  // compact auto-advance status line
+  const adv = findNodes(tree, n => n.props && n.props["data-prw-adv-status"] === "true")[0]; const atxt = text(adv);
+  for (const k of ["最近自检", "正常（未注入）", "下次检查", "最近异常", "rate_limited"]) assert.ok(atxt.includes(k), "adv status has " + k);
+  // main switches block: counts only (diagnostics live in backstage)
+  const swBlock = findNodes(tree, n => n.props && n.props["data-prw-run-switches"] === "true")[0]; const swTxt = text(swBlock);
+  assert.ok(swTxt.includes("已上传 2") && swTxt.includes("待重试 1") && swTxt.includes("失败 1") && swTxt.includes("立即重试"));
+  for (const k of ["label 未验证", "最近错误码", "http_401", "本机凭据可用", "对账（搜索已有 Issue）", "仍未找到，我确认再新建一条（可能重复）"]) assert.ok(!swTxt.includes(k), "main area stays clean of diagnostic: " + k);
+  assert.ok(!t.includes("本机凭据可用（desktop-token）") || text(findNodes(tree, n => n.props && n.props["data-prw-upload-diag"] === "true")[0]).includes("本机凭据可用"), "credentials detail only in upload diagnostics");
+  // 7 prefs folded in one details
+  const dr = findNodes(tree, n => n.type === "details" && n.props["data-prw-display-prefs"] === "true")[0]; assert.ok(dr); assert.notEqual(dr.props.open, true, "display prefs default collapsed");
+  const prefInputs = findNodes(tree, n => n.type === "input" && n.props["data-pref"]); assert.equal(prefInputs.length, 5);
+  const prefSelects = findNodes(tree, n => n.type === "select" && n.props["data-pref"]); assert.equal(prefSelects.map(x => x.props["data-pref"]).sort().join(","), "defaultExpand,defaultTab");
+  assert.equal(prefSelects.find(x => x.props["data-pref"] === "defaultTab").props.value, "evidence");
+  assert.equal(prefInputs.find(x => x.props["data-pref"] === "compact").props.checked, true);
+  // fixed rules: three sentences with all required phrases
+  const rules = findNodes(tree, n => n.type === "div" && n.props["data-prw-fixed-rules"] === "true")[0]; const rtxt = text(rules);
+  for (const k of ["脱敏始终开启", "环境 + 当前项目进度摘要 + 最近 20 条日志", "证据原文/凭据不进反馈", "异常时自动生成本地反馈草稿（仅本机、始终开启）", "关闭自动上传只写本地草稿不联网、上传失败也保留本地草稿", "阻塞 / 需你决定 / 不可逆 / 付费 / 登录 / 跨系统", "最多 3 次 / 10 分钟", "本地文档打开前确认", "外链不预取", "刷新固定每 5 秒"]) assert.ok(rtxt.includes(k), "fixed rules: " + k);
+  // feedback form folded with 6 fields + fixed note + no opt-out
+  const fb = findNodes(tree, n => n.type === "details" && n.props["data-prw-feedback-form"] === "true")[0]; assert.ok(fb); assert.notEqual(fb.props.open, true);
+  const fbt = text(fb); for (const k of ["反馈类型", "反馈标题", "反馈描述", "复现步骤", "预期结果", "联系方式"]) assert.ok(JSON.stringify(fb).includes(k), "feedback field aria: " + k);
+  for (const k of ["固定附带（不可关闭）", "证据条目不会进入反馈", "生成并上传（公开 Issue）", "公开上传"]) assert.ok(fbt.includes(k), "feedback form: " + k);
+  for (const k of ["includeEnv", "includeLogs", "includeStatus"]) assert.ok(!json.includes(k), "no include* opt-out: " + k);
+  // model card: Lead readonly, 3 role selects, P1 free not available
+  const mc = findNodes(tree, n => n.props && n.props["data-prw-model-card"] === "true")[0]; const mt = text(mc);
+  const sels = findNodes(mc, n => n.type === "select"); assert.deepEqual(sels.map(x => x.props["data-prw-model-role"]), ["PM", "Review", "WH"]);
+  assert.equal(findNodes(mc, n => n.type === "select" && /Lead/.test(String(n.props["aria-label"] || ""))).length, 0, "no Lead select");
+  assert.ok(mt.includes("当前路由暂不可读取（预览版不含路由观测）") && mt.includes("不自动切换 Lead") && mt.includes("默认 ≠ 免费，可能收费") && mt.includes("下一次新派发生效"));
+  assert.ok(mt.includes("未启用（预览版不含自动检测/免费路由）")); assert.ok(!/全员免费|永久免费|所有角色都免费/.test(mt));
+  assert.equal(sels[0].props.value, "default"); assert.equal(sels[1].props.value, JSON.stringify({ provider: "provA", model: "fast-1" }));
+  assert.equal(text(findNodes(mc, n => n.props && n.props["data-prw-model-state"] === "Review")[0]).includes("手动固定"), true);
+  // backstage folded: run log (derived from task run-record + watchdogLog/runtime) + upload diagnostics + log form + review rules
+  const bs = findNodes(tree, n => n.type === "details" && n.props["data-prw-backstage"] === "true")[0]; assert.ok(bs); assert.notEqual(bs.props.open, true, "backstage default collapsed");
+  const bt = text(bs);
+  for (const k of ["后台细节", "运行记录", "PASS 90.6/100", "五维明细", "reviews/x.md", "上传与诊断", "auto-feedback", "c27g58byzd-dev/prw", "abcdef0123456789", "对账（搜索已有 Issue）", "仍未找到，我确认再新建一条（可能重复）", "最近错误码：http_401", "记一条项目日志", "自定义 Review 规则（本项目）", "保存 Review 规则"]) assert.ok(bt.includes(k), "backstage: " + k);
+  const rl = findNodes(bs, n => n.type === "details" && n.props["data-prw-runlog"] === "true")[0]; assert.ok(rl && rl.props.open !== true, "run log folded inside backstage");
+  const ritems = findNodes(rl, n => n.type === "details" && n.props["data-prw-run-item"] === "true"); assert.ok(ritems.length >= 1); assert.ok(ritems.every(x => x.props.open !== true), "run items collapsed");
+  // no token -> honest diagnostics
   const blocked = text(T.renderSettingsPage({ ...m, autoFeedback: { ...m.autoFeedback, tokenAvailable: false, tokenSource: null } }));
-  assert.ok(blocked.includes("上传受阻/BLOCKED"));
-  // feedback form: fixed note, NO include* checkboxes / not optional
-  for (const k of ["生成并上传（公开 Issue）", "固定附带（不可关闭）", "后端忽略任何取消标记"]) assert.ok(t.includes(k));
-  for (const k of ["includeEnv", "includeLogs", "includeStatus", "最近项目日志（20条，脱敏）"]) assert.ok(!json.includes(k), `no include* opt-out control: ${k}`);
-  assert.ok(!json.includes('"role":"checkbox"') || !findNodes(tree, n => n.type === "input" && n.props.role === "checkbox").length, "no checkbox other than the 3 run switches/prefs");
-  const checks = findNodes(tree, n => n.type === "input" && n.props.type === "checkbox");
-  assert.equal(checks.some(c => /环境|日志|摘要/.test(String(c.props["aria-label"] || ""))), false);
-  // backstage (default folded): old log form + rules editor + raw logs live inside <details>
-  const backstage = findNodes(tree, n => n.type === "details" && n.props["data-prw-backstage"] === "true")[0];
-  assert.ok(backstage); const btext = text(backstage);
-  assert.ok(btext.includes("后台细节") && btext.includes("记一条项目日志") && btext.includes("自定义 Review 规则（本项目）") && btext.includes("保存 Review 规则"));
-  // disclaimer details + repo link in footer (settings only)
-  for (const k of ["免责声明（演示文案）", "禁止违法用途：诈骗、洗钱、赌博等。", "持牌专业审查", "非法律意见，发布前专业审阅", "源码：", "dsh-prw ↗"]) assert.ok(t.includes(k), `settings footer has ${k}`);
-  const links = findNodes(tree, n => n.type === "a" && n.props.href === "https://github.com/c27g58byzd-dev/prw");
-  assert.equal(links.length, 1);
+  assert.ok(blocked.includes("本机凭据不可用"));
+  // disclaimer + repo footer unchanged
+  for (const k of ["免责声明（演示文案）", "禁止违法用途：诈骗、洗钱、赌博等。", "持牌专业审查", "非法律意见，发布前专业审阅", "源码：", "dsh-prw ↗"]) assert.ok(t.includes(k), "footer: " + k);
+  assert.equal(findNodes(tree, n => n.type === "a" && n.props.href === "https://github.com/c27g58byzd-dev/prw").length, 1);
+});
+
+test("deriveOutputChecks + renderOutputChecks: collapsed counts summary, four short-row groups (max 5 + 还有 N 条), legacy fallback, empty; deriveRunRecords merges task+watching logs, runtime dedupe, legacy fallback", () => {
+  const structured = { outputChecks: { items: [
+    ...Array.from({ length: 7 }, (_, i) => ({ group: "outputs", title: "产出条目" + (i + 1), kind: "功能", state: "done", at: "2026-12-28T15:00:00+08:00" })),
+    { group: "verified", title: "npm test 185/185 通过", kind: "测试", state: "passed" }, { group: "unverified", title: "真实 GUI 探针", state: "pending" }, { group: "boundaries", title: "预览版不含免费自动分配", state: "info" },
+  ] } };
+  const d = T.deriveOutputChecks(structured);
+  assert.equal(d.source, "structured"); assert.deepEqual([d.counts.outputs, d.counts.verified, d.counts.unverified, d.counts.boundaries], [7, 1, 1, 1]);
+  const g = d.groups.find(x => x.key === "outputs"); assert.equal(g.shown.length, 5); assert.equal(g.hidden, 2);
+  const tree = T.renderOutputChecks(structured); const t = text(tree);
+  assert.equal(tree.type, "details"); assert.notEqual(tree.props.open, true, "outputs/checks default collapsed");
+  assert.ok(text(findNodes(tree, n => n.props && n.props["data-prw-oc-counts"] === "true")[0]).includes("已产出 7 · 已验证 1 · 待验证 1"));
+  assert.equal(findNodes(tree, n => n.props && n.props["data-prw-oc-group"]).length, 4);
+  assert.equal(findNodes(tree, n => n.props && n.props["data-prw-oc-row"]).length, 8);
+  assert.ok(t.includes("还有 2 条 → 后台细节 / 运行记录")); assert.equal(t.includes("输出条目1；"), false);
+  // legacy fallback: long strings become short titles (no joined semicolon blob), grouped
+  const legacy = { outputs: ["已完成：侧边栏 v2（第一段说明；第二段很长的内部细节不应出现在短标题）"], verified: ["基线 106 项通过；另一段"], unverified: ["真实 openResource 预览探针 BLOCKED；细节"], boundaries: ["同意门不阻止其它模式"] };
+  const dl = T.deriveOutputChecks(legacy); assert.equal(dl.source, "legacy"); assert.deepEqual([dl.counts.outputs, dl.counts.verified, dl.counts.unverified, dl.counts.boundaries], [1, 1, 1, 1]);
+  const lt = text(T.renderOutputChecks(legacy));
+  for (const k of ["已产出（1）", "已验证（1）", "尚未验证（1）", "已知边界（1）", "侧边栏 v2", "基线 106 项通过", "真实 openResource 预览探针 BLOCKED", "同意门不阻止其它模式"]) assert.ok(lt.includes(k), "legacy group row: " + k);
+  assert.equal(lt.includes("第二段很长的内部细节"), false, "long legacy detail is not shown in the short row");
+  assert.ok(!/side|产出与检查 3 \/ 7|112 \/ 112/.test(lt));
+  // empty
+  const de = T.deriveOutputChecks({}); assert.equal(de.source, "empty"); assert.ok(text(T.renderOutputChecks({})).includes("尚未记录产出与检查结果"));
+  // legacy project page still renders via renderProjectPage without structured fields
+  const pt = text(T.renderProjectPage({ status: { title: "旧项目", stage: "build", percent: 20, outputs: ["文档初稿；细节"], verified: [], unverified: ["真实 token BLOCKED"], boundaries: [] }, prefs: { ...T.DEFAULT_PREFS }, loading: false, selected: "x" }));
+  assert.ok(pt.includes("产出与检查") && pt.includes("已产出 1 · 已验证 0 · 待验证 1") && pt.includes("真实 token BLOCKED"));
+  // deriveRunRecords: task run-record + watchdogLog + legacy watchdog + runtime-only event; dedupe by ts+result+summary
+  const at = 1798429500000;
+  const recs = T.deriveRunRecords([{ ts: "2026-12-28T15:10:00+08:00", actor: "lead", type: "review", message: "m", data: { kind: "run-record", runType: "Review", result: "pass", summary: "PASS", detail: "d", files: ["f.md"] } }, { ts: "2026-12-28T15:00:00+08:00", actor: "自动推进", type: "watchdog", message: "旧看门狗提醒" }, { ts: "2026-12-28T14:00:00+08:00", actor: "pm", type: "decision", message: "决策摘要", evidence: "e.md" }], { lastError: { at: at - 5000, taskId: "demo", reason: "rate_limited" }, lastFiredAt: null }, [{ at, result: "normal", taskId: "demo", summary: "心跳正常，未注入", detail: "x" }, { at: at + 1000, result: "injected", taskId: "demo", summary: "已注入", detail: "y" }, { at: at + 2000, result: "rate_limited", taskId: "demo", summary: "限频跳过", detail: "z" }, { at: at + 3000, result: "switch", taskId: null, summary: "自动推进 已暂停", detail: "" }]);
+  assert.ok(recs.some(x => x.type === "开关" && x.summary === "自动推进 已暂停")); assert.ok(recs.every((x, i) => i === 0 || recs[i - 1].ts >= x.ts), "sorted newest first"); assert.ok(recs.some(x => x.type === "自检" && x.result === "rate_limited" && x.summary === "限频跳过")); assert.ok(recs.some(x => x.type === "自检" && x.result === "injected"));
+  assert.ok(recs.some(x => x.type === "Review" && x.result === "pass" && x.files[0] === "f.md")); assert.ok(recs.some(x => x.type === "自检" && x.summary === "旧看门狗提醒")); assert.ok(recs.some(x => x.type === "决策" && x.summary === "决策摘要"));
+  assert.ok(recs.length <= 100); assert.equal(recs.filter(x => x.ts === at && x.result === "normal").length, 1, "dedupe");
 });
 
 test("board page: compose + types + list + status actions + filter log (reasons only); blocked message text is shown as guidance and the draft is kept by the component", () => {
@@ -309,4 +350,13 @@ test("project page: direct tasks under a phase render as task rows (not as empty
   const tags = findNodes(tree, n => n.props && n.props["data-task-status"]).map(n => n.props["data-task-status"]);
   assert.deepEqual(tags, ["done", "running", "blocked", "pending", "waiting"], "all five statuses of direct tasks are explicit");
   assert.ok(t.includes("已完成") && t.includes("进行中") && t.includes("阻塞") && t.includes("等待依赖") && t.includes("未开始"));
+});
+
+test("outputs/checks: hidden rows render a real button [data-prw-oc-more] whose onClick calls onOpenRunLog (rev.9b)", () => {
+  const st = { outputChecks: { items: Array.from({ length: 7 }, (_, i) => ({ group: "outputs", title: "条目" + (i + 1), kind: "功能", state: "done", at: "2026-12-28T15:00:00+08:00" })) } };
+  let called = 0; const tree = T.renderOutputChecks(st, () => { called++; });
+  const btn = findNodes(tree, n => n.type === "button" && n.props["data-prw-oc-more"] === "outputs")[0];
+  assert.ok(btn, "more button rendered"); assert.equal(typeof btn.props.onClick, "function"); assert.ok(text(btn).includes("还有 2 条 → 后台细节 / 运行记录"));
+  btn.props.onClick(); assert.equal(called, 1);
+  const noHandler = T.renderOutputChecks(st); const b2 = findNodes(noHandler, n => n.type === "button" && n.props["data-prw-oc-more"] === "outputs")[0]; assert.doesNotThrow(() => b2.props.onClick());
 });

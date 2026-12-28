@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import fs from "node:fs";
 import os from "node:os";
+import { readAutoAdvanceRuntime, readWatchdogLog, HEARTBEAT_LOG_MS } from "../lib/prw-auto-advance.mjs";
+import fs from "node:fs";
 import path from "node:path";
 import {
   createAutoAdvanceController, readAutoAdvanceState, writeAutoAdvanceEnabled, autoAdvanceStatePath,
@@ -82,7 +83,7 @@ test("plugin-owned watchdog: stale bound idle PRW root => ONE followup with UUID
   assert.match(msg.id, UUID_V4); assert.equal(msg.role, "user"); assert.deepEqual(msg.source, { kind: "prw-watchdog" });
   assert.ok(Array.isArray(msg.content) && msg.content[0].text.includes("demo"));
   assert.equal(anomalies.length, 1); assert.equal(anomalies[0].taskId, "demo");
-  assert.ok(fs.readFileSync(path.join(dir, "PROJECT-LOG.jsonl"), "utf8").includes("watchdog"));
+  assert.ok(fs.readFileSync(path.join(path.dirname(stateFile), "watchdog-log.jsonl"), "utf8").includes("injected"), "watchdog log lives in the plugin dir, not the task PROJECT-LOG"); assert.equal(fs.readFileSync(path.join(dir, "PROJECT-LOG.jsonl"), "utf8").includes("自动巡检"), false);
   // second tick inside the same 10 minutes: limiter blocks (3 per 10 min total; first call already consumed 1; allow until 3)
   // each injection appends a watchdog log (refreshing mtime), so re-age the task to simulate 10 more minutes of silence
   ageTask(); ctl.tick(); ageTask(); ctl.tick(); ageTask(); const r4 = ctl.tick();
@@ -182,4 +183,37 @@ test("handover: only the explicit id is viewed/paused/verified/recorded; target 
   assert.equal(readBoundTasks(w.ws, "other").length, 0);
   assert.equal(isActiveBoundTask({ stage: "done" }), false);
   assert.equal(isActiveBoundTask({ stage: "build", blockers: [] }), true);
+});
+
+test("tick runtime/onAnomaly/rate-limit/switch/heartbeat (M1-M4): normal updates runtime+one throttled heartbeat & never calls onAnomaly; injected sets lastFiredAt/lastError/recent & calls onAnomaly; rate_limited recent dedupe 60s; switch log readable; start sets nextCheckAt; dispose clears", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "prw-tick-")); const ws = path.join(root, "ws"); const taskDir = path.join(ws, ".dsh", "tasks", "demo"); fs.mkdirSync(taskDir, { recursive: true });
+  fs.writeFileSync(path.join(taskDir, "status.json"), JSON.stringify({ title: "D", stage: "build", percent: 1, watchSessionId: "sess-1" }), "utf8");
+  const stateFile = path.join(root, "auto-advance.json"); fs.writeFileSync(stateFile, JSON.stringify({ schemaVersion: 1, enabled: true }), "utf8");
+  const listeners = new Map(); const followups = []; const anomalies = []; const intervals = []; let nowT = Date.now();
+  const agent = { id: "sess-1", status: "idle", session: { id: "sess-1", header: { id: "sess-1", agentPreset: "prw-lead" } }, followup(msg) { followups.push(msg); } };
+  const ctx = { on(e, f) { const l = listeners.get(e) || []; l.push(f); listeners.set(e, l); return () => {}; }, get(n) { if (n === "workingDirectory") return { get: () => ws }; return undefined; } };
+  const ctl = createAutoAdvanceController({ ctx, stateFile, now: () => nowT, staleMs: 600000, setIntervalFn: (fn, ms) => { const t = { fn, ms, unref() {} }; intervals.push(t); return t; }, clearIntervalFn: () => {}, onWatchdogAnomaly: (a) => anomalies.push(a) });
+  for (const f of listeners.get("agent/created") || []) f({ agent });
+  // fresh task => normal: runtime + heartbeat log once; no followup/onAnomaly
+  let r = ctl.tick(); assert.equal(r.result, "normal"); assert.equal(followups.length, 0); assert.equal(anomalies.length, 0);
+  let rt = readAutoAdvanceRuntime(stateFile, { safe: true }); assert.equal(rt.lastCheckAt, nowT); assert.equal(rt.lastCheckResult, "normal"); assert.equal(rt.nextCheckAt, nowT + 300000); assert.equal(rt.lastHeartbeatResult, "normal"); assert.equal(rt.heartbeatLogAt, nowT); assert.equal(rt.lastError, null); assert.equal(rt.recent.at(-1).result, "normal");
+  let wl = readWatchdogLog(root); assert.equal(wl.length, 1); assert.equal(wl[0].result, "normal"); assert.ok(wl[0].summary.includes("心跳正常"));
+  // throttle: +30s not due => no new heartbeat; +30min due => new heartbeat
+  nowT += 30000; ctl.tick(); assert.equal(readWatchdogLog(root).length, 1); nowT += HEARTBEAT_LOG_MS; fs.utimesSync(path.join(taskDir, "status.json"), new Date(nowT), new Date(nowT)); ctl.tick(); assert.equal(readWatchdogLog(root).length, 2);
+  // age the task 20min => injected
+  const old = new Date(nowT - 1200000); fs.utimesSync(path.join(taskDir, "status.json"), old, old); nowT += 1000;
+  r = ctl.tick(); assert.equal(r.sent, 1); assert.equal(r.result, "injected"); assert.equal(followups.length, 1); assert.equal(anomalies.length, 1); assert.equal(anomalies[0].taskId, "demo");
+  rt = readAutoAdvanceRuntime(stateFile, { safe: true }); assert.equal(rt.lastCheckResult, "injected"); assert.equal(rt.lastError.reason, "stale"); assert.equal(rt.lastError.taskId, "demo"); assert.equal(rt.lastFiredAt.at, nowT); assert.equal(rt.lastFiredAt.taskId, "demo"); assert.equal("sessionId" in rt.lastFiredAt, false); assert.equal(rt.recent.at(-1).result, "injected");
+  assert.ok(readWatchdogLog(root).some(x => x.result === "injected")); const _plog = path.join(taskDir, "PROJECT-LOG.jsonl"); assert.equal(fs.existsSync(_plog) ? fs.readFileSync(_plog, "utf8").includes("自动巡检") : false, false, "injected never writes task PROJECT-LOG");
+  // two more injections fill the 3/10min limiter; the 4th stale tick is rate_limited (no injection/onAnomaly), recent rate_limited deduped within 60s
+  ctl.tick(); ctl.tick(); assert.equal(followups.length, 3); assert.equal(anomalies.length, 3);
+  r = ctl.tick(); assert.equal(r.sent, 0); assert.equal(r.result, "rate_limited"); assert.equal(followups.length, 3); assert.equal(anomalies.length, 3);
+  rt = readAutoAdvanceRuntime(stateFile, { safe: true }); assert.equal(rt.lastCheckResult, "rate_limited"); assert.equal(rt.lastError.reason, "rate_limited"); const nRate = rt.recent.filter(x => x.result === "rate_limited").length; assert.equal(nRate, 1);
+  nowT += 10000; ctl.tick(); rt = readAutoAdvanceRuntime(stateFile, { safe: true }); assert.equal(rt.recent.filter(x => x.result === "rate_limited").length, nRate, "rate_limited recent dedupe <60s"); assert.equal(followups.length, 3);
+  // switch off writes readable switch log & clears nextCheckAt; enable -> start sets nextCheckAt
+  ctl.setEnabled(false); assert.ok(readWatchdogLog(root).some(x => x.result === "switch" && x.summary.includes("已暂停"))); assert.equal(readAutoAdvanceRuntime(stateFile, { safe: true }).nextCheckAt, null);
+  nowT += 5000; ctl.setEnabled(true); assert.equal(readAutoAdvanceRuntime(stateFile, { safe: true }).nextCheckAt, nowT + 300000); assert.ok(readWatchdogLog(root).some(x => x.result === "switch" && x.summary.includes("已开启")));
+  // dispose clears nextCheckAt
+  ctl.dispose(); assert.equal(readAutoAdvanceRuntime(stateFile, { safe: true }).nextCheckAt, null);
+  fs.rmSync(root, { recursive: true, force: true });
 });

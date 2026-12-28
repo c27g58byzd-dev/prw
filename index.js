@@ -13,6 +13,7 @@ import { createRoleIdentityStore, defaultRoleIdentityFile } from "./lib/prw-role
 import { ROLE_TABLE } from "./lib/prw-role-table.mjs";
 import { installRoleRuntime, roleOfAgent } from "./lib/prw-role-runtime.mjs";
 import { installRoleToolkit } from "./lib/prw-delegate-tool.mjs";
+import { getSharedModelSelection, allowedRoutesFromCtx, isRouteAllowed, normalizeRoute, resolveLiveRoot, modelsView, MODEL_ROLES } from "./lib/prw-model-selection.mjs";
 import { readLog } from "./lib/prw-progress.mjs";
 import { resolveEvidence } from "./lib/prw-evidence.mjs";
 import { BoardStore } from "./lib/prw-board.mjs";
@@ -20,7 +21,7 @@ import { defaultPrwHome, evaluateConsent, acceptConsent, declineConsent, consent
 import { classifyAgentError, AUTO_FEEDBACK_LABEL, GITHUB_REPO } from "./lib/prw-auto-feedback.mjs";
 import { createFeedbackUploader } from "./lib/prw-feedback-upload.mjs";
 import {
-  autoAdvanceStatePath, watchdogLedgerPath, readAutoAdvanceState, createAutoAdvanceController,
+  autoAdvanceStatePath, watchdogLedgerPath, readAutoAdvanceState, readAutoAdvanceRuntime, readWatchdogLog, createAutoAdvanceController,
   handoverLegacyWatchdog, readBoundTasks, taskLastActivityMs, isPrwRootSessionAgent, safeTaskId,
 } from "./lib/prw-auto-advance.mjs";
 import { installIntakeGate } from "./lib/prw-intake-gate.mjs";
@@ -78,7 +79,7 @@ export function apply(ctx, config = {}) {
   // It only registers the inherited `prw_delegate` tool for every Agent of that preset revision.
   if (config?.role === ROLE_PRESET_TOOLKIT) {
     try {
-      const toolkit = installRoleToolkit(ctx, { store: createPrwIdentityStore(), roleOf: roleOfAgent, logger: ctx.logger });
+      const toolkit = installRoleToolkit(ctx, { store: createPrwIdentityStore(), roleOf: roleOfAgent, logger: ctx.logger, modelSelection: getSharedModelSelection() });
       ctx.effect?.(() => () => { try { toolkit.dispose(); } catch { /* ignore */ } });
     } catch (error) {
       try { ctx.logger?.warn?.(`[prw-role] preset toolkit failed: ${error?.message ?? error}`); } catch { /* ignore */ }
@@ -289,14 +290,16 @@ export function apply(ctx, config = {}) {
       if (p.status.failed === true || FAILED_STAGE.test(String(p.status.stage ?? ""))) {
         uploader.submitAuto({ module: "task", kind: "task-failed" }, { workspaceDir: ws, projectId: id, status: p.status, logs: p.log.slice(-20) }).catch(() => {});
       }
-      return { ok: true, id: p.id, status: p.status, log: p.log.slice(-200), reviewRules: p.reviewRules ?? "", execution: p.execution ?? null };
+      return { ok: true, id: p.id, status: p.status, log: p.log.slice(-200), reviewRules: p.reviewRules ?? "", execution: p.execution ?? null, watchdogLog: readWatchdogLog(prwHome, 200).filter(e => e.taskId === id).slice(-50) };
     });
     route("/api/prw-progress/log", "POST", async (body) => ({
       ok: true, entry: appendTaskLog(workspaceDirFor(String(body.sessionId ?? "")), String(body.id ?? ""), body),
     }));
     route("/api/prw-progress/free-prw", "POST", async (body) => {
       if (typeof body.enabled !== "boolean") throw exposed("enabled must be boolean");
-      const status = setFreePrw(workspaceDirFor(String(body.sessionId ?? "")), String(body.id ?? ""), body.enabled);
+      // P1 preview: free PRW automatic detection / free routing is NOT shipped. Never claim or grant free routes.
+      if (body.enabled === true) return { ok: false, code: "free_detector_unavailable", error: "免费 PRW 自动检测/免费路由未包含在预览版；不会扫描、不调用模型、不宣称免费。请使用默认或手动模型。", freePrw: false };
+      const status = setFreePrw(workspaceDirFor(String(body.sessionId ?? "")), String(body.id ?? ""), false);
       return { ok: true, freePrw: status.freePrw, status };
     });
     route("/api/prw-progress/review-rules", "POST", async (body) => ({
@@ -349,17 +352,43 @@ export function apply(ctx, config = {}) {
       }
       throw exposed("action must be post or status");
     });
+    route("/api/prw-progress/models", "GET", async (_body, url) => {
+      const sessionId = url.searchParams.get("sessionId") ?? "";
+      const ws = strictWorkspaceFor(sessionId);
+      if (!ws) throw withStatus("invalid or unknown session", 403);
+      const live = resolveLiveRoot(hostCtx, sessionId);
+      if (!live.ok) { const e = withStatus("live PRW root session not found", 403); e.code = "model_scope_unavailable"; throw e; }
+      return modelsView(hostCtx, getSharedModelSelection(), live);
+    });
+    route("/api/prw-progress/models", "POST", async (body) => {
+      const sessionId = typeof body.sessionId === "string" ? body.sessionId : "";
+      const ws = strictWorkspaceFor(sessionId);
+      if (!ws) throw withStatus("invalid or unknown session", 403);
+      const live = resolveLiveRoot(hostCtx, sessionId);
+      if (!live.ok || live.isChild || live.rootId !== sessionId) { const e = withStatus("only the live PRW root session can change model pins", 403); e.code = "model_scope_unavailable"; throw e; }
+      const role = typeof body.role === "string" ? body.role : "";
+      if (!MODEL_ROLES.includes(role)) { const e = exposed("role must be PM, Review or WH", "model_role_invalid"); e.statusCode = 400; throw e; }
+      let pin = null;
+      if (body.route !== "default" && body.route !== undefined && body.route !== null) {
+        const p = normalizeRoute(body.route);
+        if (!p) { const e = exposed('route must be "default" or {provider, model}', "model_route_invalid"); e.statusCode = 400; throw e; }
+        if (!isRouteAllowed(p, allowedRoutesFromCtx(hostCtx))) { const e = exposed("model route is not in the live allowedModels list", "model_not_allowed"); e.statusCode = 400; throw e; }
+        pin = p;
+      }
+      getSharedModelSelection().setPin(live.rootId, role, pin);
+      return modelsView(hostCtx, getSharedModelSelection(), live);
+    });
     route("/api/prw-progress/auto-advance", "GET", async (_body, url) => {
       const ws = strictWorkspaceFor(url.searchParams.get("sessionId"));
       if (!ws) throw withStatus("invalid or unknown session", 403);
-      return { ok: true, enabled: readAutoAdvanceState(autoAdvanceStatePath(prwHome)).enabled, managed: autoAdvance.isRunning(), watchedAgents: autoAdvance.tracked().length, ledger: readLedgerSafe(watchdogLedgerPath(prwHome)) };
+      return { ok: true, enabled: readAutoAdvanceState(autoAdvanceStatePath(prwHome)).enabled, managed: autoAdvance.isRunning(), watchedAgents: autoAdvance.tracked().length, ledger: readLedgerSafe(watchdogLedgerPath(prwHome)), runtime: readAutoAdvanceRuntime(autoAdvanceStatePath(prwHome), { safe: true }) };
     });
     route("/api/prw-progress/auto-advance", "POST", async (body) => {
       const ws = strictWorkspaceFor(body.sessionId);
       if (!ws) throw withStatus("invalid or unknown session", 403);
       if (typeof body.enabled !== "boolean") throw exposed("enabled must be boolean");
       autoAdvance.setEnabled(body.enabled);
-      return { ok: true, enabled: autoAdvance.getEnabled(), managed: autoAdvance.isRunning() };
+      return { ok: true, enabled: autoAdvance.getEnabled(), managed: autoAdvance.isRunning(), runtime: readAutoAdvanceRuntime(autoAdvanceStatePath(prwHome), { safe: true }) };
     });
     route("/api/prw-progress/auto-advance/handover", "POST", async (body) => {
       const ws = strictWorkspaceFor(body.sessionId);
