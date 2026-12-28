@@ -227,14 +227,14 @@ test("settings page: exactly 3 real switches + planned rows disabled; fixed rule
   const m = {
     status: { title: "Demo", stage: "build", percent: 30, freePrw: true }, prefs, consent,
     autoAdvance: { enabled: true, managed: true, ledger: { retiredCount: 1 } },
-    autoFeedback: { enabled: true, tokenAvailable: true, tokenSource: "desktop-token", stats: { uploaded: 2, failed: 1, rate_limited: 1, label_unverified: 1, unknown_outcome: 1, drafted: 1, lastErrorCode: "http_401", lastIssueUrl: "https://github.com/scrwzk2bzc-a11y/prw/issues/7" }, records: [{ fingerprint: "abcdef0123456789", module: "agent-error", kind: "agent-error", manual: false, status: "unknown_outcome", lastError: "network_error", repostNotBefore: 1, nextRetryAt: 1, issueUrl: null, draftFile: "C:\\tmp\\auto-feedback-draft.md", rateRetries: 0, labelAttempts: 0, attempts: 1 }, { fingerprint: "0123456789abcdef", module: "agent-error", kind: "agent-error", manual: false, status: "failed", lastError: "http_401", repostNotBefore: null, nextRetryAt: null, issueUrl: null, draftFile: "C:\\tmp\\failed-draft.md", rateRetries: 0, labelAttempts: 0, attempts: 1 }, { fingerprint: "fedcba9876543210", module: "manual", kind: "manual", manual: true, status: "uploaded", lastError: null, repostNotBefore: null, nextRetryAt: null, issueUrl: "https://github.com/scrwzk2bzc-a11y/prw/issues/8", draftFile: null, rateRetries: 0, labelAttempts: 0, attempts: 1 }] },
+    autoFeedback: { enabled: true, tokenAvailable: true, tokenSource: "desktop-token", stats: { uploaded: 2, failed: 1, rate_limited: 1, label_unverified: 1, unknown_outcome: 1, drafted: 1, lastErrorCode: "http_401", lastIssueUrl: "https://github.com/c27g58byzd-dev/prw/issues/7" }, records: [{ fingerprint: "abcdef0123456789", module: "agent-error", kind: "agent-error", manual: false, status: "unknown_outcome", lastError: "network_error", repostNotBefore: 1, nextRetryAt: 1, issueUrl: null, draftFile: "C:\\tmp\\auto-feedback-draft.md", rateRetries: 0, labelAttempts: 0, attempts: 1 }, { fingerprint: "0123456789abcdef", module: "agent-error", kind: "agent-error", manual: false, status: "failed", lastError: "http_401", repostNotBefore: null, nextRetryAt: null, issueUrl: null, draftFile: "C:\\tmp\\failed-draft.md", rateRetries: 0, labelAttempts: 0, attempts: 1 }, { fingerprint: "fedcba9876543210", module: "manual", kind: "manual", manual: true, status: "uploaded", lastError: null, repostNotBefore: null, nextRetryAt: null, issueUrl: "https://github.com/c27g58byzd-dev/prw/issues/8", draftFile: null, rateRetries: 0, labelAttempts: 0, attempts: 1 }] },
     saving: false, retryMessage: "已重试：1 条", logs: [{ ts: "t", actor: "pm", type: "task", message: "m" }], logForm: { actor: "Lead", type: "decision", message: "", evidence: "" }, rulesText: "规则 A", rulesSaved: true, selected: "demo", fbForm, fbResult: null,
     onChangePref() {}, onToggleFreePrw() {}, onToggleAutoAdvance() {}, onToggleAutoFeedback() {}, onRetryFeedback() {}, onRetryRecord() {}, onSubmitLog() {}, onLogForm() {}, onSaveRules() {}, onRulesText() {}, onFbForm() {}, onSubmitFeedback() {},
   };
   const tree = T.renderSettingsPage(m); const t = text(tree); const json = JSON.stringify(tree);
   // per-record reconciliation UI: unknown_outcome -> reconcile button + (cooldown elapsed) explicit confirm-repost button; failed -> single retry
   for (const k of ["abcdef0123456789", "对账（搜索已有 Issue）", "仍未找到，我确认再新建一条（可能重复）", "重试这一条", "auto-feedback-draft.md", "0123456789abcdef", "failed-draft.md", "http_401", "fedcba9876543210"]) assert.ok(t.includes(k), `upload records UI shows ${k}`);
-  assert.ok(findNodes(tree, n => n.type === "a" && n.props.href === "https://github.com/scrwzk2bzc-a11y/prw/issues/8").length >= 1, "uploaded record stays visible with its Issue link");
+  assert.ok(findNodes(tree, n => n.type === "a" && n.props.href === "https://github.com/c27g58byzd-dev/prw/issues/8").length >= 1, "uploaded record stays visible with its Issue link");
   const confirmBtn = findNodes(tree, n => n.type === "button" && n.props["data-confirm-repost"] === "abcdef0123456789")[0];
   assert.ok(confirmBtn, "confirm-repost button is a real clickable control for unknown_outcome after the 24h cooldown");
   assert.equal(typeof confirmBtn.props.onClick, "function");
@@ -259,7 +259,7 @@ test("settings page: exactly 3 real switches + planned rows disabled; fixed rule
   assert.equal(prefSelects.find(s => s.props["data-pref"] === "defaultTab").props.value, "evidence");
   assert.equal(prefInputs.find(s => s.props["data-pref"] === "compact").props.checked, true);
   // fixed rules + upload status/retry + label/repo
-  for (const k of ["固定规则 · 不是开关", "脱敏始终开启", "固定附带 环境 + 当前项目进度摘要 + 最近 20 条项目日志（不可关闭）", "刷新固定每 5 秒", "已上传 2", "失败 1", "label 未验证 1", "最近错误码：http_401", "立即重试 / 对账", "已重试：1 条", "本机凭据可用（desktop-token）", "auto-feedback", "scrwzk2bzc-a11y/prw"]) assert.ok(t.includes(k), `settings shows ${k}`);
+  for (const k of ["固定规则 · 不是开关", "脱敏始终开启", "固定附带 环境 + 当前项目进度摘要 + 最近 20 条项目日志（不可关闭）", "刷新固定每 5 秒", "已上传 2", "失败 1", "label 未验证 1", "最近错误码：http_401", "立即重试 / 对账", "已重试：1 条", "本机凭据可用（desktop-token）", "auto-feedback", "c27g58byzd-dev/prw"]) assert.ok(t.includes(k), `settings shows ${k}`);
   assert.ok(t.includes("仅管自动采集；你手动点击“生成并上传（公开 Issue）”仍会公开上传"));
   // auto-upload BLOCKED state when no token
   const blocked = text(T.renderSettingsPage({ ...m, autoFeedback: { ...m.autoFeedback, tokenAvailable: false, tokenSource: null } }));
@@ -276,7 +276,7 @@ test("settings page: exactly 3 real switches + planned rows disabled; fixed rule
   assert.ok(btext.includes("后台细节") && btext.includes("记一条项目日志") && btext.includes("自定义 Review 规则（本项目）") && btext.includes("保存 Review 规则"));
   // disclaimer details + repo link in footer (settings only)
   for (const k of ["免责声明（演示文案）", "禁止违法用途：诈骗、洗钱、赌博等。", "持牌专业审查", "非法律意见，发布前专业审阅", "源码：", "dsh-prw ↗"]) assert.ok(t.includes(k), `settings footer has ${k}`);
-  const links = findNodes(tree, n => n.type === "a" && n.props.href === "https://github.com/scrwzk2bzc-a11y/prw");
+  const links = findNodes(tree, n => n.type === "a" && n.props.href === "https://github.com/c27g58byzd-dev/prw");
   assert.equal(links.length, 1);
 });
 

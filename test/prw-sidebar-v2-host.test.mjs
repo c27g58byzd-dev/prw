@@ -19,7 +19,7 @@ function makeGitHub() {
     if (method === "GET" && u.pathname.endsWith("/labels/auto-feedback")) return res(200, { name: "auto-feedback" });
     if (method === "POST" && u.pathname.endsWith("/issues")) {
       g.posts++; g.postsBodies.push(body); const n = 500 + g.issues.length;
-      const issue = { number: n, title: body.title, body: body.body, html_url: `https://github.com/scrwzk2bzc-a11y/prw/issues/${n}`, labels: [{ name: "auto-feedback" }] };
+      const issue = { number: n, title: body.title, body: body.body, html_url: `https://github.com/c27g58byzd-dev/prw/issues/${n}`, labels: [{ name: "auto-feedback" }] };
       g.issues.push(issue); return res(201, issue);
     }
     return res(404, {});
@@ -180,7 +180,7 @@ test("board + auto-advance + feedback routes: real behaviour through the host (f
   assert.equal(r.body.enabled, true); assert.ok(e.h.intervals.filter(i => i.ms === 300000 && !i.cleared).length >= 1);
   // auto-feedback status/switch
   r = await e.request("GET", "/api/prw-progress/auto-feedback?sessionId=sess-ok");
-  assert.equal(r.body.label, "auto-feedback"); assert.equal(r.body.repo, "scrwzk2bzc-a11y/prw"); assert.equal(r.body.enabled, true); assert.equal(r.body.tokenAvailable, true);
+  assert.equal(r.body.label, "auto-feedback"); assert.equal(r.body.repo, "c27g58byzd-dev/prw"); assert.equal(r.body.enabled, true); assert.equal(r.body.tokenAvailable, true);
   assert.ok(!JSON.stringify(r.body).includes(TOKEN));
   r = await e.request("POST", "/api/prw-progress/auto-feedback", { sessionId: "sess-ok", enabled: false });
   assert.equal(r.body.enabled, false);

@@ -14,7 +14,7 @@ window.__ModuleLoader__.load({
     ];
     const PREFS_KEY = 'dsh-prw.ui-prefs.v1';
     const DEFAULT_PREFS = { defaultTab: 'project', defaultExpand: 'current', showDonePhases: true, compact: false, remindDecide: true, remindBlocked: true, remindDone: true };
-    const REPO_URL = 'https://github.com/scrwzk2bzc-a11y/prw';
+    const REPO_URL = 'https://github.com/c27g58byzd-dev/prw';
     const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
     let fallbackOpenResource = null;
 
@@ -408,7 +408,7 @@ window.__ModuleLoader__.load({
         h('label', { key: 'af-switch', style: { display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12.5px', padding: '3px 0' } },
           h('input', { type: 'checkbox', role: 'switch', checked: fb ? fb.enabled === true : false, disabled: !fb || m.saving === true, onChange: (e) => m.onToggleAutoFeedback(e.target.checked), 'aria-label': '自动上传反馈开关' }),
           h('span', { style: { fontWeight: 700 } }, '自动上传反馈'), h('span', { style: { color: fb && fb.enabled ? COL.success : COL.muted } }, fb ? (fb.enabled ? '已开启' : '已关闭') : '加载中'), h('span', { style: { ...chipStyle } }, '本机 PRW')),
-        h('div', { key: 'af-note', style: { color: COL.muted, fontSize: '11px', lineHeight: 1.55 } }, '默认开。异常自动采集并脱敏后上传到 GitHub Issues（仓库 scrwzk2bzc-a11y/prw，label: auto-feedback）；自动指纹去重 24h、每小时最多 6 次 / 每日最多 30 次 POST。只出白名单字段（环境标量、项目枚举标量、日志仅时间/角色/类型），不上传证据/原文/自由文本日志/凭据/token。仅管自动采集；你手动点击“生成并上传（公开 Issue）”仍会公开上传。'),
+        h('div', { key: 'af-note', style: { color: COL.muted, fontSize: '11px', lineHeight: 1.55 } }, '默认开。异常自动采集并脱敏后上传到 GitHub Issues（仓库 c27g58byzd-dev/prw，label: auto-feedback）；自动指纹去重 24h、每小时最多 6 次 / 每日最多 30 次 POST。只出白名单字段（环境标量、项目枚举标量、日志仅时间/角色/类型），不上传证据/原文/自由文本日志/凭据/token。仅管自动采集；你手动点击“生成并上传（公开 Issue）”仍会公开上传。'),
         fb ? h('div', { key: 'af-stats', 'data-prw-upload-status': 'true', style: { fontSize: '11.5px', marginTop: '4px', lineHeight: 1.6 } },
           '已上传 ' + (stats.uploaded || 0) + ' · 待重试 ' + ((stats.rate_limited || 0) + (stats.pending || 0)) + ' · 失败 ' + (stats.failed || 0) + ' · label 未验证 ' + (stats.label_unverified || 0) + ' · 未知结果 ' + (stats.unknown_outcome || 0) + ' · 本地草稿 ' + (stats.drafted || 0),
           h('div', null, fb.tokenAvailable ? ('本机凭据可用（' + (fb.tokenSource || 'local') + '）') : '本机凭据不可用：上传会失败并保留本地草稿（上传受阻/BLOCKED）'),
@@ -475,7 +475,7 @@ window.__ModuleLoader__.load({
             h('input', { value: f.expected, onChange: (e) => m.onFbForm({ ...f, expected: e.target.value }), placeholder: '预期结果（可选）', 'aria-label': '预期结果', style: { ...inputStyle, flex: '1 1 140px' } }),
             h('input', { value: f.contact, onChange: (e) => m.onFbForm({ ...f, contact: e.target.value }), placeholder: '联系方式（可选，会公开）', 'aria-label': '联系方式', style: { ...inputStyle, flex: '1 1 140px' } })),
           h('div', { style: { fontSize: '11px', color: COL.muted, marginBottom: '5px', lineHeight: 1.5 } }, '固定附带（不可关闭）：环境信息 + 当前项目进度摘要 + 最近 20 条项目日志（安全投影，已脱敏）。后端忽略任何取消标记。证据条目不会进入反馈。'),
-          h('div', { style: { fontSize: '11px', color: COL.warn, marginBottom: '5px', lineHeight: 1.5 } }, '点击按钮后：先在本机保存草稿，并把内容与固定三项公开上传到 GitHub Issues（scrwzk2bzc-a11y/prw，label auto-feedback）。请勿填写密钥、密码或敏感项目信息。'),
+          h('div', { style: { fontSize: '11px', color: COL.warn, marginBottom: '5px', lineHeight: 1.5 } }, '点击按钮后：先在本机保存草稿，并把内容与固定三项公开上传到 GitHub Issues（c27g58byzd-dev/prw，label auto-feedback）。请勿填写密钥、密码或敏感项目信息。'),
           h('button', { type: 'button', disabled: m.saving || !m.selected, style: smallBtn, onClick: m.onSubmitFeedback }, m.saving ? '生成/上传中…' : '生成并上传（公开 Issue）'),
           !m.selected ? h('span', { style: { marginLeft: '6px', color: COL.warn, fontSize: '11px' } }, '请先选择项目') : null,
           m.fbResult ? h('div', { style: { marginTop: '6px', borderTop: '1px solid ' + COL.border, paddingTop: '6px' } },

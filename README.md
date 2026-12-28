@@ -115,7 +115,7 @@ Host 侧提供 `/api/prw-progress/tasks`、`/api/prw-progress/task?id=...`、`/a
 - 点「生成反馈包」只保存到本机 `<workspace>/.dsh/feedback/feedback-YYYYMMDD-HHMMSS.md`，并显示「复制完整反馈内容」与「打开 GitHub 新建 Issue」。
 - **不会自动上传或提交**；只有用户点击 GitHub 页面上的提交按钮才会公开。
 
-公开反馈入口：[GitHub Issues](https://github.com/scrwzk2bzc-a11y/prw/issues)（已配置 Bug / 功能建议模板）。敏感或安全反馈不要发公开 Issue：只保存本地包并走私密渠道。Host API：`POST /api/prw-progress/feedback`。
+公开反馈入口：[GitHub Issues](https://github.com/c27g58byzd-dev/prw/issues)（已配置 Bug / 功能建议模板）。敏感或安全反馈不要发公开 Issue：只保存本地包并走私密渠道。Host API：`POST /api/prw-progress/feedback`。
 
 ## 项目进度与日志
 
@@ -193,7 +193,7 @@ MIT，见 [LICENSE](LICENSE)（版权署名 `James and PRW contributors`）。
 
 ## 包名与仓库变更（2026-12-28）
 
-- 当前 npm 包 / DSH 插件 ID：`dsh-prw`；GitHub 仓库：`scrwzk2bzc-a11y/prw`（原 `dsh-pjw` 仓库已改名；旧链接由 GitHub 重定向）。
+- 当前 npm 包 / DSH 插件 ID：`dsh-prw`；GitHub 仓库：`c27g58byzd-dev/prw`（用户 c27 账号下的 new public repo；旧 `dsh-pjw` 仓库名/地址仅作历史，不再作为安装或反馈目标）。
 - 旧 npm 已发布包 `dsh-pjw`（0.2.0，2026-12-26）只作为历史说明保留；**新安装、升级来源、反馈上传目标都不再使用 dsh-pjw**。本地工作目录暂可仍名为 `dsh-pjw`（不参与包身份）。
 - 插件数据目录 `$DSH_HOME/prw/`、preset id（`prw-lead` / `daily-mode`）、显示名 PRW 不变；显示偏好 localStorage 键改为 `dsh-prw.ui-prefs.v1`（旧偏好回默认）。
 - 条款版本升至 `2026-12-28.2`（seed 改为 dsh-prw-terms），hash 变化使旧 consent 记录变为 outdated：**重启加载新插件后需要重新阅读并同意**（本机 `$DSH_HOME/prw/consent.json` 路径不变但版本/hash 已更新）。

@@ -102,7 +102,7 @@ test("V1 cordis.patch.yml declares exactly two user presets: PRW prw-lead + stan
     const addedRuleLines = newLines.filter((l) => NEW_RULE.test(l));
     const newWithoutNewRules = newLines.filter((l) => !NEW_RULE.test(l));
     // Normalize the authorized package/repo rename (dsh-prw -> backup name dsh-pjw, new repo -> backup repo) before comparing; everything else must be identical.
-    const normalizedNew = newWithoutNewRules.join("\n").split("dsh-prw").join("dsh-pjw").split("scrwzk2bzc-a11y/prw").join("scrwzk2bzc-a11y/dsh-pjw").replace("excludedSkills: [official-plugins, personalized-pages, daily-mode]", "excludedSkills: [official-plugins, personalized-pages]");
+    const normalizedNew = newWithoutNewRules.join("\n").split("dsh-prw").join("dsh-pjw").split("c27g58byzd-dev/prw").join("c27g58byzd-dev/dsh-pjw").replace("excludedSkills: [official-plugins, personalized-pages, daily-mode]", "excludedSkills: [official-plugins, personalized-pages]");
     assert.equal(normalizedNew, oldBlock, "PRW block differs from backup only by excludedSkills daily-mode, the user-required v2 persona rules and the authorized dsh-pjw->dsh-prw rename");
     assert.ok(addedRuleLines.length >= 4, "v2 user-required rule lines present in PRW persona");
     prwDiff = { comparedWithBackup: true, addedRuleLines: addedRuleLines.map(l => l.trim().slice(0, 70)) };

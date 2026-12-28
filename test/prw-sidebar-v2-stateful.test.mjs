@@ -82,8 +82,8 @@ function mockApi({ consent = "required", acceptFails = false, consentDown = fals
       case "/api/prw-progress/evidence": return resp(200, EVIDENCE);
       case "/api/prw-progress/board": return resp(200, { ok: true, messages: [], filtered: [] });
       case "/api/prw-progress/auto-advance": return resp(200, { ok: true, enabled: true, managed: true, ledger: { retiredCount: 0 } });
-      case "/api/prw-progress/auto-feedback": return resp(200, { ok: true, enabled: true, tokenAvailable: true, tokenSource: "desktop-token", stats: { uploaded: 0 }, records: st.records, label: "auto-feedback", repo: "scrwzk2bzc-a11y/prw" });
-      case "/api/prw-progress/auto-feedback/retry": return resp(200, { ok: true, result: { status: "uploaded", issueUrl: "https://github.com/scrwzk2bzc-a11y/prw/issues/77" } });
+      case "/api/prw-progress/auto-feedback": return resp(200, { ok: true, enabled: true, tokenAvailable: true, tokenSource: "desktop-token", stats: { uploaded: 0 }, records: st.records, label: "auto-feedback", repo: "c27g58byzd-dev/prw" });
+      case "/api/prw-progress/auto-feedback/retry": return resp(200, { ok: true, result: { status: "uploaded", issueUrl: "https://github.com/c27g58byzd-dev/prw/issues/77" } });
       default: return resp(404, { ok: false, error: "not found" });
     }
   };
@@ -218,9 +218,9 @@ test("stateful settings: per-record reconcile/confirm-repost/retry buttons send 
   try {
     const st = mockApi({ consent: "accepted" });
     st.records = [
-      { fingerprint: "1111111111111111", module: "agent-error", kind: "agent-error", manual: false, status: "unknown_outcome", lastError: "network_error", repostNotBefore: 1, nextRetryAt: 1, issueUrl: "https://github.com/scrwzk2bzc-a11y/prw/issues/41", draftFile: "C:\\tmp\\d1.md", attempts: 1, rateRetries: 0, labelAttempts: 0, updatedAt: 3 },
+      { fingerprint: "1111111111111111", module: "agent-error", kind: "agent-error", manual: false, status: "unknown_outcome", lastError: "network_error", repostNotBefore: 1, nextRetryAt: 1, issueUrl: "https://github.com/c27g58byzd-dev/prw/issues/41", draftFile: "C:\\tmp\\d1.md", attempts: 1, rateRetries: 0, labelAttempts: 0, updatedAt: 3 },
       { fingerprint: "2222222222222222", module: "agent-error", kind: "agent-error", manual: false, status: "failed", lastError: "http_401", repostNotBefore: null, nextRetryAt: null, issueUrl: null, draftFile: "C:\\tmp\\d2.md", attempts: 1, rateRetries: 0, labelAttempts: 0, updatedAt: 2 },
-      { fingerprint: "3333333333333333", module: "manual", kind: "manual", manual: true, status: "uploaded", lastError: null, repostNotBefore: null, nextRetryAt: null, issueUrl: "https://github.com/scrwzk2bzc-a11y/prw/issues/43", draftFile: null, attempts: 1, rateRetries: 0, labelAttempts: 0, updatedAt: 1 },
+      { fingerprint: "3333333333333333", module: "manual", kind: "manual", manual: true, status: "uploaded", lastError: null, repostNotBefore: null, nextRetryAt: null, issueUrl: "https://github.com/c27g58byzd-dev/prw/issues/43", draftFile: null, attempts: 1, rateRetries: 0, labelAttempts: 0, updatedAt: 1 },
     ];
     m = await mount(st);
     const { rt, settled } = m;
@@ -228,8 +228,8 @@ test("stateful settings: per-record reconcile/confirm-repost/retry buttons send 
     let tree = await rt.settle(20);
     assert.equal(find(tree, n => n.props && n.props["data-prw-upload-records"] === "true").length, 1, "per-record list rendered");
     assert.ok(text(tree).includes("3333333333333333"), "uploaded record stays visible per-record");
-    assert.ok(find(tree, n => n.type === "a" && n.props.href === "https://github.com/scrwzk2bzc-a11y/prw/issues/43").length >= 1, "uploaded record shows its Issue link");
-    assert.ok(find(tree, n => n.type === "a" && n.props.href === "https://github.com/scrwzk2bzc-a11y/prw/issues/41").length >= 1, "unknown_outcome record shows its adopted Issue link");
+    assert.ok(find(tree, n => n.type === "a" && n.props.href === "https://github.com/c27g58byzd-dev/prw/issues/43").length >= 1, "uploaded record shows its Issue link");
+    assert.ok(find(tree, n => n.type === "a" && n.props.href === "https://github.com/c27g58byzd-dev/prw/issues/41").length >= 1, "unknown_outcome record shows its adopted Issue link");
     const confirmBtn = find(tree, n => n.type === "button" && n.props["data-confirm-repost"] === "1111111111111111")[0];
     assert.ok(confirmBtn, "confirm-repost button rendered for unknown_outcome after cooldown");
     confirmBtn.props.onClick();

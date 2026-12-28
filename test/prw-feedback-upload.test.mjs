@@ -37,7 +37,7 @@ function fakeGitHub(opts = {}) {
       st.posts++;
       if (st.failNext) { const f = st.failNext; st.failNext = null; if (f === "network") throw Object.assign(new Error("socket hang up " + SECRET_MARK), { name: "Error" }); if (f === "timeout") { await new Promise(r => setTimeout(r, 400)); throw Object.assign(new Error("aborted"), { name: "AbortError" }); } if (typeof f === "number") return res(f, { message: "fail " + f }); }
       const num = 100 + st.issues.length;
-      const issue = { number: num, title: body.title, body: body.body, labels: (st.labelExists && st.addLabelOnCreate) ? ["auto-feedback"] : [], url: `https://github.com/scrwzk2bzc-a11y/prw/issues/${num}` };
+      const issue = { number: num, title: body.title, body: body.body, labels: (st.labelExists && st.addLabelOnCreate) ? ["auto-feedback"] : [], url: `https://github.com/c27g58byzd-dev/prw/issues/${num}` };
       st.issues.push(issue);
       if (st.hold) { const p = st.hold; st.hold = null; await p; }
       if (st.holdReject) { const e = st.holdReject; st.holdReject = null; throw e; }
@@ -174,7 +174,7 @@ test("unknown_outcome: server created the issue but the response was lost => nev
     if (first && init.method === "POST" && new URL(url).pathname.endsWith("/issues") && !new URL(url).pathname.includes("/labels")) {
       first = false;
       // server creates the issue (without label) then the response is lost
-      gh2.st.issues.push({ number: 200, title: JSON.parse(init.body).title, body: JSON.parse(init.body).body, labels: [], url: "https://github.com/scrwzk2bzc-a11y/prw/issues/200" }); gh2.st.posts++;
+      gh2.st.issues.push({ number: 200, title: JSON.parse(init.body).title, body: JSON.parse(init.body).body, labels: [], url: "https://github.com/c27g58byzd-dev/prw/issues/200" }); gh2.st.posts++;
       throw Object.assign(new Error("socket hang up"), { name: "Error" });
     }
     return origFetch(url, init);
@@ -189,7 +189,7 @@ test("unknown_outcome: server created the issue but the response was lost => nev
   await s.uploader.retryDue(); assert.equal(gh2.st.posts, 1);
   // reconcile finds the label-less issue by title fingerprint only => adopts + tries add-label (denied) => label_unverified, no new POST
   const rec1 = await s.uploader.retry(r2.fingerprint);
-  assert.equal(rec1.status, "label_unverified"); assert.equal(gh2.st.posts, 1); assert.equal(rec1.issueUrl, "https://github.com/scrwzk2bzc-a11y/prw/issues/200");
+  assert.equal(rec1.status, "label_unverified"); assert.equal(gh2.st.posts, 1); assert.equal(rec1.issueUrl, "https://github.com/c27g58byzd-dev/prw/issues/200");
   // grant label permission, retry => uploaded without new POST
   gh2.st.labelAddAllowed = true;
   const rec2 = await s.uploader.retry(r2.fingerprint);

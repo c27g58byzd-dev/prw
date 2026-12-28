@@ -13,9 +13,9 @@ test("feedback validation, GitHub destination and truncation", () => {
   assert.ok(validateFeedbackInput({ ...valid, type: "nope" }).some(x => /type/.test(x)));
   assert.ok(validateFeedbackInput({ ...valid, title: "" }).some(x => /title/.test(x)));
   assert.ok(validateFeedbackInput({ ...valid, description: "" }).some(x => /description/.test(x)));
-  assert.equal(GITHUB_ISSUES_URL, "https://github.com/scrwzk2bzc-a11y/prw/issues");
+  assert.equal(GITHUB_ISSUES_URL, "https://github.com/c27g58byzd-dev/prw/issues");
   const url = buildGitHubIssueUrl("[PRW 反馈] test", "x".repeat(6000));
-  assert.ok(url.startsWith("https://github.com/scrwzk2bzc-a11y/prw/issues/new?"));
+  assert.ok(url.startsWith("https://github.com/c27g58byzd-dev/prw/issues/new?"));
   assert.ok(url.length < 20000);
   assert.match(decodeURIComponent(url), /完整反馈包/);
   assert.equal(truncateForIssue("short"), "short");

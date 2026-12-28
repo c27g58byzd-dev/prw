@@ -30,7 +30,7 @@
     {
       "id": "ev-upstream-issue",
       "kind": "url",
-      "url": "https://github.com/scrwzk2bzc-a11y/prw/issues",
+      "url": "https://github.com/c27g58byzd-dev/prw/issues",
       "label": "上游 Issues",
       "title": "dsh-prw 上游问题列表",
       "summary": "上游仓库的公开 Issue 列表，仅作为外部链接登记；证据池不会预取或校验它。",
