@@ -1,0 +1,20 @@
+{
+  "note": "示例：获用户明确 go 后，把等价条目写进任务 decision-log.md（不是额外门，也不要求新建文件）。",
+  "intake": {
+    "isNewProject": false,
+    "decision": "patch-current-project",
+    "userGoQuote": "这些功能能做的都做吧",
+    "goAt": "2026-12-28T09:32:00+08:00",
+    "scope": "按 PLAN-FROZEN v2 实现用户页面与开关；不扩展到未授权项",
+    "conditional": null,
+    "evidence": ["会话中用户原话（Lead 记录）", "PLAN-FROZEN.md"]
+  },
+  "conditionalExample": {
+    "isNewProject": true,
+    "decision": "new-session-after-condition",
+    "userGoQuote": "把 xxx 做好之后直接开始",
+    "condition": "xxx 完成并通过 Review 产物门",
+    "conditionEvidence": ["reviews/artifact-review-xxx.md", "verify/wh-report.md"],
+    "rule": "条件满足且有证据后可直接启动，不再追问；未满足不得开圆桌/建 task/派子代理"
+  }
+}

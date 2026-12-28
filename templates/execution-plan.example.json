@@ -1,0 +1,52 @@
+{
+  "schemaVersion": 1,
+  "updated": "2026-12-28T10:00:00+08:00",
+  "items": [
+    {
+      "id": "p1",
+      "type": "phase",
+      "title": "阶段 1 · 方案与对齐",
+      "children": [
+        { "id": "t1", "type": "task", "title": "对齐目标与范围", "percent": 100, "status": "done", "step": "完成：目标/边界/验收已确认" },
+        { "id": "t2", "type": "task", "title": "方案通过", "percent": 100, "status": "done", "step": "完成：方案已通过" }
+      ]
+    },
+    {
+      "id": "p2",
+      "type": "phase",
+      "title": "阶段 2 · 实现",
+      "children": [
+        {
+          "id": "g1",
+          "type": "group",
+          "title": "并行组一 · 数据与规则",
+          "mode": "parallel",
+          "brief": "理顺数据结构、进度汇总和证据结构。",
+          "children": [
+            { "id": "t3", "type": "task", "title": "方案数据结构", "percent": 75, "status": "running", "step": "当前：补充摘要字段校验" },
+            { "id": "t4", "type": "task", "title": "进度聚合", "percent": 60, "status": "running", "step": "当前：验证并行组汇总" }
+          ]
+        },
+        {
+          "id": "g2",
+          "type": "group",
+          "title": "并行组二 · 验证",
+          "mode": "parallel",
+          "brief": "跑回归用例；桌面检查等 #3 完成。",
+          "children": [
+            { "id": "t5", "type": "task", "title": "回归用例", "percent": 25, "status": "running", "step": "当前：基线复跑" },
+            { "id": "t6", "type": "task", "title": "桌面检查", "percent": 5, "status": "waiting", "step": "当前：等待依赖", "waitingFor": "t3" }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "p3",
+      "type": "phase",
+      "title": "阶段 3 · 验收与交付",
+      "children": [
+        { "id": "t7", "type": "task", "title": "整体验收", "percent": 0, "status": "pending", "step": "待开始：对照已通过方案逐项验收" }
+      ]
+    }
+  ]
+}

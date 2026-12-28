@@ -1,0 +1,43 @@
+# Test-environment toggles for a base-only isolated DSH profile (never installed in the real profile).
+# The real desktop web-app composition (dsh-web-app/cordis.patch.yml L646-L706) disables these base
+# host-plane rows so each preset's own mount supplies the tool: skill-filesystem/tool-skill,
+# agent-instructions, tool-todo, tool-web, compaction-basic/command-compact/tool-result-pruner and the
+# delegation rows (tool-subagent-control, tool-subagent, tool-subagent-fork, tool-workflow). Base alone
+# keeps them globally; the isolated runner mirrors the real web-app disabled list here so a preset that
+# intentionally does NOT mount delegation controls (daily-mode) does not inherit them from the host plane.
+- id: agent-preset-registry
+  name: '@deepseek-ai/dsh-agent-preset-registry'
+  disabled: false
+  config:
+    default: prw-lead
+- id: tool-subagent-control
+  disabled: true
+- id: tool-subagent
+  disabled: true
+- id: tool-subagent-fork
+  disabled: true
+- id: tool-workflow
+  disabled: true
+- id: tool-agent-team
+  disabled: true
+- id: skill-filesystem
+  disabled: true
+- id: tool-skill
+  disabled: true
+- id: agent-instructions
+  disabled: true
+- id: tool-todo
+  disabled: true
+- id: tool-web
+  disabled: true
+- id: compaction-basic
+  disabled: true
+- id: command-compact
+  disabled: true
+- id: tool-result-pruner
+  disabled: true
+- id: plan-mode
+  disabled: true
+- insert:
+    - id: cordis-host-runner
+      name: '@deepseek-ai/dsh-cordis-host-runner'

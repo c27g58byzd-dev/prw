@@ -1,0 +1,54 @@
+{
+  "schemaVersion": 1,
+  "revision": 1,
+  "updated": "2026-12-28T10:00:00+08:00",
+  "items": [
+    {
+      "id": "ev-plan",
+      "kind": "file",
+      "scope": "task",
+      "path": "PLAN-FROZEN.md",
+      "label": "已通过方案原文",
+      "title": "已通过的方案",
+      "summary": "本项目的已通过方案：说明目标、交付范围、完成条件与边界。点击“查看原文”会先确认，再由 DSH 在右栏预览。",
+      "category": "original",
+      "registeredBy": "Lead",
+      "registeredAt": "2026-12-28T10:00:00+08:00"
+    },
+    {
+      "id": "ev-test-report",
+      "kind": "file",
+      "scope": "workspace",
+      "path": "dsh-prw/test-reports/latest.txt",
+      "label": "测试报告原文",
+      "title": "最新测试报告",
+      "summary": "最近一次回归测试的原始输出（已显式登记；不是结论来源）。",
+      "category": "artifact",
+      "registeredBy": "PM",
+      "registeredAt": "2026-12-28T10:00:00+08:00"
+    },
+    {
+      "id": "ev-upstream-issue",
+      "kind": "url",
+      "url": "https://github.com/scrwzk2bzc-a11y/prw/issues",
+      "label": "上游 Issues",
+      "title": "dsh-prw 上游问题列表",
+      "summary": "上游仓库的公开 Issue 列表，仅作为外部链接登记；证据池不会预取或校验它。",
+      "category": "external",
+      "registeredBy": "PM",
+      "registeredAt": "2026-12-28T10:00:00+08:00"
+    },
+    {
+      "id": "ev-old-note",
+      "kind": "file",
+      "scope": "task",
+      "path": "evidence/old.txt",
+      "label": "已撤下的旧记录",
+      "summary": "登记已撤下：条目保留以便追溯，但禁用打开原文。",
+      "category": "artifact",
+      "withdrawnAt": "2026-12-28T10:10:00+08:00",
+      "withdrawnBy": "Lead",
+      "withdrawReason": "登记错误"
+    }
+  ]
+}

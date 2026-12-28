@@ -1,0 +1,312 @@
+// Sidebar v2 UI tests: pure renderers + helpers loaded from client.js with a fake React (Node, not real GUI).
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const SOURCE = fs.readFileSync(path.join(HERE, "..", "client.js"), "utf8");
+const fakeReact = {
+  createElement(type, props, ...children) { const merged = { ...(props ?? {}) }; if (children.length === 1) merged.children = children[0]; else if (children.length > 1) merged.children = children; return { type, props: merged }; },
+  useState(initial) { return [typeof initial === "function" ? initial() : initial, () => {}]; },
+  useEffect() {}, useCallback(fn) { return fn; }, useRef(initial) { return { current: initial }; },
+};
+const loaded = [];
+globalThis.window = { __ModuleLoader__: { load(def) { loaded.push(def); } } };
+await import(new URL("../client.js?v2-ui-test=" + Date.now(), import.meta.url).href);
+delete globalThis.window;
+const plugin = loaded[0].factory((name) => { if (name === "react") return fakeReact; throw new Error(`unexpected client require: ${name}`); });
+const T = plugin.__test;
+
+function textOf(node, out = []) {
+  if (node === null || node === undefined || node === false || node === true) return out;
+  if (typeof node === "string" || typeof node === "number") { out.push(String(node)); return out; }
+  if (Array.isArray(node)) { for (const n of node) textOf(n, out); return out; }
+  if (typeof node === "object") textOf(node.props?.children, out);
+  return out;
+}
+const text = (node) => textOf(node).join('|');
+function findNodes(node, pred, out = []) { if (!node || typeof node !== "object") return out; if (Array.isArray(node)) { node.forEach(n => findNodes(n, pred, out)); return out; } if (pred(node)) out.push(node); findNodes(node.props?.children, pred, out); return out; }
+
+function demoPlan() {
+  return [
+    { id: "p1", type: "phase", title: "阶段 1 · 方案与评审", children: [{ id: "1", type: "task", title: "对齐目标", percent: 100, status: "done", step: "完成" }, { id: "2", type: "task", title: "方案通过", percent: 100, status: "done", step: "完成" }] },
+    { id: "p2", type: "phase", title: "阶段 2 · 实现", children: [
+      { id: "g1", type: "group", title: "并行组一 · 数据与规则", mode: "parallel", brief: "理顺数据结构、进度汇总和证据结构。", children: [{ id: "t1", type: "task", title: "方案数据结构", percent: 75, status: "running", step: "补充摘要字段校验" }, { id: "t2", type: "task", title: "进度聚合", percent: 60, status: "running", step: "验证并行组汇总" }, { id: "t3", type: "task", title: "证据模型", percent: 40, status: "running", step: "写三级结构" }] },
+      { id: "g2", type: "group", title: "并行组二 · 界面", mode: "parallel", brief: "搭项目进度页、证据池和三级点击交互。", children: [{ id: "t4", type: "task", title: "项目页布局", percent: 60, status: "running", step: "方案卡片" }, { id: "t5", type: "task", title: "证据池", percent: 45, status: "running", step: "三级点击" }] },
+      { id: "g3", type: "group", title: "并行组三 · 运行与交付", mode: "parallel", brief: "接运行开关、自动推进和固定字段。", children: [{ id: "t6", type: "task", title: "运行开关", percent: 50, status: "running", step: "合并开关" }, { id: "t7", type: "task", title: "反馈字段", percent: 20, status: "running", step: "去掉可选" }] },
+      { id: "g4", type: "group", title: "并行组四 · 验证", mode: "parallel", brief: "跑回归用例并验证本地文件打开提示。", children: [{ id: "t8", type: "task", title: "回归用例", percent: 25, status: "running", step: "基线复跑" }, { id: "t9", type: "task", title: "桌面检查", percent: 5, status: "waiting", step: "本地文件确认提示", waitingFor: "t5" }] },
+    ] },
+    { id: "p3", type: "phase", title: "阶段 3 · 验收与交付", children: [{ id: "t10", type: "task", title: "整体验收", percent: 0, status: "pending", step: "待开始" }] },
+  ];
+}
+function demoModel(over = {}) {
+  const fullItems = demoPlan(); const derived = T.derivePlan(fullItems);
+  return { status: { title: "侧边栏升级", goal: "让侧边栏直接回答做到哪、下一步是什么、依据在哪。", stage: "阶段 2 进行中", percent: 47, next: "证据池交互收口", updated: "2026-12-28T08:58:00+08:00", plan: { version: "v2", approvedAt: "2026-12-27", title: "已通过方案", goal: "把侧边栏改成项目展示。", deliverables: ["项目概览", "工作拆分与进度"], doneCriteria: ["进度可追溯"], inScope: ["呈现项目目标"], outOfScope: ["不把流程放前场"], acceptance: ["可点击展开"], evidence: { kind: "file", scope: "task", path: "PLAN-FROZEN.md", label: "方案原文" } }, outputs: ["方案 v2"], verified: ["基线测试"], unverified: ["真实预览"], boundaries: ["不抓外链"], risks: [{ text: "证据预览可能联网" }], needsDecision: [], blockers: [] }, fullExecution: { items: fullItems }, execution: derived, loading: false, selected: "demo", prefs: { ...T.DEFAULT_PREFS }, phaseOpen: {}, groupOpen: {}, planOpen: false, onTogglePhase() {}, onToggleGroup() {}, onTogglePlan() {}, onEvidenceJump() {}, ...over };
+}
+
+test("tabs/prefs: fixed 4-tab order, default project tab, prefs load merges defaults; localStorage is only used for display prefs", () => {
+  assert.deepEqual(T.TABS.map(t => t.label), ["项目进度", "证据池", "设置", "留言板"]);
+  assert.equal(T.TABS.map(t => t.id).join(","), "project,evidence,settings,board");
+  assert.equal(T.PREFS_KEY, "dsh-prw.ui-prefs.v1");
+  assert.equal(T.DEFAULT_PREFS.defaultTab, "project"); assert.equal(T.DEFAULT_PREFS.defaultExpand, "current"); assert.equal(T.DEFAULT_PREFS.showDonePhases, true); assert.equal(T.DEFAULT_PREFS.compact, false);
+  const store = { "dsh-prw.ui-prefs.v1": JSON.stringify({ defaultTab: "board", compact: true }) };
+  globalThis.localStorage = { getItem: (k) => store[k] ?? null, setItem: (k, v) => { store[k] = v; } };
+  const p = T.loadPrefs();
+  assert.equal(p.defaultTab, "board"); assert.equal(p.compact, true); assert.equal(p.showDonePhases, true, "missing prefs fall back to defaults");
+  delete globalThis.localStorage;
+  // only display prefs use localStorage; evidence expansion/state is in-memory only.
+  const ls = SOURCE.match(/localStorage\./g) || [];
+  assert.equal(ls.length, 2, "only loadPrefs/savePrefs touch localStorage");
+  assert.ok(!/evidence.*localStorage|localStorage.*evidence/i.test(SOURCE.replace(/\/\*[\s\S]*?\*\//g, "")));
+  assert.ok(!/sessionStorage/.test(SOURCE));
+});
+
+test("consent gate: pure state machine + renderer — must check the box; declined shows persistent block with reopen; invalid/error is fail-closed; no tabs rendered", () => {
+  const required = { status: "required", termsVersion: "v1", termsHash: "h1", terms: ["条款一", "条款二"] };
+  const declined = { ...required, status: "declined" };
+  assert.equal(T.consentMode(null), "loading"); // component shows the loading gate until GET consent resolves
+  assert.equal(T.consentMode(required), "gate");
+  assert.equal(T.consentMode(declined), "blocked");
+  assert.equal(T.consentMode(declined, { reopen: true }), "gate");
+  assert.equal(T.consentMode({ ...required, status: "invalid" }), "unavailable");
+  assert.equal(T.consentMode({ ...required, status: "error" }), "unavailable");
+  assert.equal(T.consentMode({ ...required, status: "accepted" }), "accepted");
+  assert.equal(T.canAcceptConsent(required, false), false);
+  assert.equal(T.canAcceptConsent(required, true), true);
+  assert.equal(T.nextConsentUi({ checked: true }, { type: "decline" }).checked, false);
+  assert.equal(T.nextConsentUi({ reopen: false }, { type: "reopen" }).reopen, true);
+  const gate = T.renderConsentGate({ mode: "gate", consent: required, checked: false, canAccept: false, accepting: false, error: "", onCheck() {}, onAccept() {}, onDecline() {}, onReopen() {}, onReload() {} });
+  const gt = text(gate);
+  for (const k of ["同意后才能使用", "条款一", "我已阅读并同意以上使用条款与免责声明", "不同意，停止使用", "同意并继续"]) assert.ok(gt.includes(k), `gate shows ${k}`);
+  const acceptBtn = findNodes(gate, n => n.type === "button" && text(n).includes("同意并继续"))[0];
+  assert.equal(acceptBtn.props.disabled, true, "accept is disabled until the checkbox is checked");
+  assert.ok(gate.props["data-prw-consent"] === "gate");
+  assert.ok(!JSON.stringify(gate).includes('"role":"tablist"'), "gate renders no tabs");
+  const gate2 = T.renderConsentGate({ mode: "gate", consent: required, checked: true, canAccept: true, accepting: false, error: "", onCheck() {}, onAccept() {}, onDecline() {}, onReopen() {}, onReload() {} });
+  assert.equal(findNodes(gate2, n => n.type === "button" && text(n).includes("同意并继续"))[0].props.disabled, false);
+  const blockedTree = T.renderConsentGate({ mode: "blocked", consent: declined, checked: false, canAccept: false, accepting: false, error: "", onCheck() {}, onAccept() {}, onDecline() {}, onReopen() {}, onReload() {} });
+  const bt = text(blockedTree);
+  assert.ok(bt.includes("插件功能已停用")); assert.ok(bt.includes("重新查看并同意")); assert.ok(bt.includes("DSH 自身的其他模式不受影响"));
+  assert.ok(!JSON.stringify(blockedTree).includes('"role":"tablist"'));
+  const unavailable = T.renderConsentGate({ mode: "unavailable", consent: { ...required, status: "error" }, checked: false, canAccept: false, accepting: false, error: "read failed", onCheck() {}, onAccept() {}, onDecline() {}, onReopen() {}, onReload() {} });
+  assert.ok(text(unavailable).includes("同意状态不可用")); assert.ok(!JSON.stringify(unavailable).includes('"role":"tablist"'));
+});
+
+test("plan derivation: direct children equal-weight aggregation reproduces the approved demo (47% total; 58/53/35/15 groups; 40% current phase); active phase = phase 2", () => {
+  const derived = T.derivePlan(demoPlan());
+  assert.deepEqual(derived.map(n => n.pct), [100, 40, 0]);
+  assert.equal(T.overallPct(derived), 47);
+  const p2 = derived[1];
+  assert.deepEqual(p2.children.map(g => g.pct), [58, 53, 35, 15]);
+  assert.equal(T.activePhaseIndex(derived), 1);
+  assert.equal(derived[0].status, "done"); assert.equal(derived[2].status, "pending");
+  const map = T.indexTasks(derived);
+  assert.equal(map["t9"].waitingFor, "t5"); assert.equal(map["t5"].title, "证据池");
+  // legacy/leaf handling: leaf without percent => 0; parent with one running child => running
+  assert.equal(T.derivePlan([{ id: "x", type: "task", title: "x", status: "running" }])[0].pct, 0);
+});
+
+test("project page: default only current phase open; groups folded with one-line '在做什么' brief; expand shows tasks/pct/wait badge; plan full text + evidence jump; no settings/log controls; no internal process words", () => {
+  const m = demoModel();
+  const tree = T.renderProjectPage(m); const t = text(tree);
+  assert.ok(t.includes("47%"), "overall derived percentage shown");
+  assert.ok(t.includes("侧边栏升级") && t.includes("让侧边栏直接回答"));
+  assert.ok(t.includes("已通过方案") && t.includes("项目概览") && t.includes("查看方案全文"));
+  assert.ok(!t.includes("不把流程放前场"), "plan full text collapsed by default");
+  // phase 1/3 tasks hidden; phase headers visible
+  assert.ok(!t.includes("对齐目标"), "non-current phase children hidden by default");
+  assert.ok(!t.includes("整体验收"), "pending phase children hidden by default");
+  // collapsed groups: brief visible, child tasks hidden
+  for (const k of ["在做什么：", "理顺数据结构、进度汇总和证据结构。", "搭项目进度页、证据池和三级点击交互。"]) assert.ok(t.includes(k), `collapsed group brief visible: ${k}`);
+  assert.ok(!t.includes("方案数据结构"), "group children hidden while folded");
+  assert.ok(!t.includes("证据模型"));
+  // expand one group: children, pct, waiting badge + tooltip target
+  const m2 = demoModel({ groupOpen: { g1: true, g4: true }, planOpen: true });
+  const tree2 = T.renderProjectPage(m2); const t2 = text(tree2);
+  assert.ok(t2.includes("方案数据结构") && t2.includes("75%") && t2.includes("证据模型") && t2.includes("40%"));
+  assert.ok(t2.includes("等 #t5 完成"), "waiting label points at the target id");
+  // explicit per-task status text (M-10): running / waiting / done / pending / blocked labels are not color-only
+  for (const label of ["进行中", "等待依赖", "已完成"]) assert.ok(t2.includes(label), `task row shows status text ${label}`);
+  const statusTags = findNodes(tree2, n => n.props && n.props["data-task-status"]);
+  assert.ok(statusTags.length >= 5, "every visible task row (2 expanded groups: 5 tasks) carries an explicit status marker");
+  assert.equal(statusTags.some(t => t.props["data-task-status"] === "waiting"), true);
+  const wait = findNodes(tree2, n => n.type === "span" && n.props.title && String(n.props.title).includes("等待任务 t5"))[0];
+  assert.ok(wait, "waiting badge has a tooltip naming the awaited task");
+  assert.ok(t2.includes("不把流程放前场") && t2.includes("在证据池查看方案原文"), "expanded plan shows content + evidence jump");
+  // expand non-current phase via phaseOpen override
+  const m3 = demoModel({ phaseOpen: { p1: true } });
+  assert.ok(text(T.renderProjectPage(m3)).includes("对齐目标"));
+  // settings / log controls are NOT on the project page
+  const json = JSON.stringify(tree);
+  for (const k of ["免费 PRW", "记一条项目日志", "自定义 Review 规则", "role\":\"switch\""]) assert.ok(!json.includes(k), `project page must not contain settings control ${k}`);
+  assert.equal(findNodes(tree, n => n.type === "input" || n.type === "select").length, 0, "project page has no settings/form controls (text like 自动推进 in a task brief is still project content)");
+  // no internal workflow words in the front-stage page
+  for (const k of ["圆桌", "蓝红", "PM", "Review", "WH", "阶段门"]) assert.ok(!t.includes(k), `front-stage project page must not show ${k}`);
+  const evTags = findNodes(tree2, n => n.type === "button" && text(n).includes("在证据池查看方案原文"));
+  assert.equal(evTags.length, 1);
+});
+
+test("project page: legacy project without execution-plan falls back to status.blocks; old settings/log content is not shown there", () => {
+  const m = { status: { title: "旧项目", stage: "build", percent: 42, blocks: [{ id: "A", state: "running", percent: 42, owner: "Lead" }], blockers: ["等审批"] }, fullExecution: null, execution: null, prefs: { ...T.DEFAULT_PREFS }, phaseOpen: {}, groupOpen: {}, planOpen: false, loading: false, selected: "old", onTogglePhase() {}, onToggleGroup() {}, onTogglePlan() {}, onEvidenceJump() {} };
+  const t = text(T.renderProjectPage(m));
+  assert.ok(t.includes("旧项目") && t.includes("42%") && t.includes("A") && t.includes("running"));
+  assert.ok(t.includes("旧项目未提供 execution-plan.json"));
+  assert.ok(t.includes("需要留意") && t.includes("阻塞：等审批"));
+  assert.ok(!t.includes("计划中的…") && !t.includes("免费 PRW"));
+});
+
+test("evidence page: default only titles; with summary requires title→summary→link; no-summary items jump straight to link layer; no path/url before the link layer; external links are safe anchors", () => {
+  const items = [
+    { key: "file:task:PLAN.md", kind: "file", title: "已通过的方案 v2", summary: "方案摘要正文。", label: "PLAN.md", path: "PLAN.md", workspacePath: ".dsh/tasks/demo/PLAN.md", state: "present", openable: true, risk: "active", fullWarning: true, summaryRefs: [{ summaryId: "s1" }], evidenceIds: ["ev-plan"] },
+    { key: "url:https://example.com/doc", kind: "url", title: "外部文档", summary: null, label: "外部文档", url: "https://example.com/doc?x=1", displayUrl: "https://example.com/doc", state: "unverified", openable: true, risk: "active", fullWarning: true, summaryRefs: [], evidenceIds: [] },
+    { key: "file:task:gone.md", kind: "file", title: "缺失条目", summary: "这条已缺失。", label: "gone.md", path: "gone.md", state: "missing", stateReason: "原文缺失", openable: false, risk: "active", fullWarning: true, summaryRefs: [], evidenceIds: [] },
+    { key: "file:task:old.md", kind: "file", title: "已撤下条目", summary: "这条已撤下。", label: "old.md", path: "old.md", state: "withdrawn", stateReason: "已撤下", openable: false, withdrawn: { at: "2026-12-28", reason: "登记错误" }, risk: "active", fullWarning: true, summaryRefs: [], evidenceIds: [] },
+  ];
+  const evidence = { ok: true, manifest: { status: "ok", errors: [] }, summaries: { status: "ok", count: 1, errors: [] }, items };
+  const base = { evidence, evidenceError: "", loading: false, ui: { evSummaryOpen: {}, evLinksOpen: {} }, onToggleEvidenceSummary() {}, onToggleEvidenceLinks() {}, onRequestOpen() {} };
+  const t0 = text(T.renderEvidencePage(base));
+  for (const k of ["已通过的方案 v2", "外部文档", "缺失条目", "已撤下条目"]) assert.ok(t0.includes(k), `title visible: ${k}`);
+  assert.ok(!t0.includes("方案摘要正文"), "summary hidden by default");
+  assert.ok(!t0.includes("PLAN.md") && !t0.includes("example.com"), "no path/url before the link layer");
+  assert.ok(!JSON.stringify(T.renderEvidencePage(base)).includes("https://example.com/doc?x=1"), "href is not in the default tree");
+  // with summary open: summary visible, link layer still hidden
+  const t1tree = T.renderEvidencePage({ ...base, ui: { evSummaryOpen: { "file:task:PLAN.md": true }, evLinksOpen: {} } });
+  const t1 = text(t1tree);
+  assert.ok(t1.includes("方案摘要正文")); assert.ok(t1.includes("查看原文 / 直达链接 →")); assert.ok(!t1.includes("PLAN.md") , "link not shown until the link layer is opened");
+  // link layer opened: path/link button visible
+  const t2tree = T.renderEvidencePage({ ...base, ui: { evSummaryOpen: { "file:task:PLAN.md": true }, evLinksOpen: { "file:task:PLAN.md": true, "url:https://example.com/doc": true, "file:task:gone.md": true, "file:task:old.md": true } } });
+  const t2 = text(t2tree);
+  assert.ok(t2.includes("PLAN.md") && t2.includes("打开原文"));
+  const anchors = findNodes(t2tree, n => n.type === "a");
+  assert.equal(anchors.length, 1); assert.equal(anchors[0].props.href, "https://example.com/doc?x=1"); assert.equal(anchors[0].props.target, "_blank"); assert.match(anchors[0].props.rel, /noopener/); assert.match(anchors[0].props.rel, /noreferrer/);
+  assert.ok(!JSON.stringify(t2tree).includes("<img"), "no remote image/iframe is rendered");
+  // missing/withdrawn entries: no open button, reason shown
+  assert.ok(t2.includes("原文缺失")); assert.ok(t2.includes("已撤下"));
+  const openButtons = findNodes(t2tree, n => n.type === "button" && n.props["data-ev-open"]);
+  assert.equal(openButtons.length, 1, "only the present/openable local item has an open button");
+  assert.equal(openButtons[0].props["data-ev-open"], "file:task:PLAN.md");
+  // no-summary item: no summary layer; evLinksOpen directly shows the URL anchor (N1)
+  const n1tree = T.renderEvidencePage({ ...base, ui: { evSummaryOpen: {}, evLinksOpen: { "url:https://example.com/doc": true } } });
+  assert.ok(text(n1tree).includes("https://example.com/doc"));
+  const n1btn = findNodes(n1tree, n => n.type === "button" && n.props["data-ev-title"] === "url:https://example.com/doc")[0];
+  assert.equal(n1btn.props["aria-expanded"], true, "no-summary title click goes straight to the link layer");
+  // invalid ref / manifest-broken notes
+  const broken = text(T.renderEvidencePage({ ...base, ui: { evSummaryOpen: {}, evLinksOpen: { "file:task:PLAN.md": true, "invalid:s1:0": true } }, evidence: { ...evidence, manifest: { status: "invalid", errors: [{}, {}] }, items: [{ ...items[0], summary: null, manifestNote: "清单暂不可读，关联/撤下/基线未知", idIssue: "id_location_mismatch" }, { key: "invalid:s1:0", kind: "invalid", title: "旧格式引用", state: "blocked", invalidRef: { reason: "旧格式/缺少自含定位，不可直达" }, openable: false, summaryRefs: [] }] } }));
+  for (const k of ["证据清单暂不可读", "清单暂不可读，关联/撤下/基线未知", "清单关联不一致", "旧格式/缺少自含定位，不可直达"]) assert.ok(broken.includes(k), `degraded notes shown: ${k}`);
+});
+
+test("local open confirmation gate: disclosure text (localStorage path, not offline), cancel/confirm buttons; only the confirm handler can call openResource; address built from current session + workspace path", () => {
+  const item = { key: "file:task:PLAN.md", title: "已通过的方案 v2", label: "PLAN.md", path: "PLAN.md", workspacePath: ".dsh/tasks/demo/PLAN.md", line: 13, state: "present", openable: true, risk: "active", fullWarning: true, summary: "x" };
+  let cancelled = 0, confirmed = 0;
+  const gate = T.renderConfirmGate({ item, onCancel: () => { cancelled++; }, onConfirm: () => { confirmed++; } });
+  const gt = text(gate);
+  for (const k of ["打开本地预览前请确认", "dsh.sidebar-right.v1.<sessionId>", "原文内容不因此写入 localStorage", "不是离线只读", "沙箱脚本", "继续由 DSH 打开", "取消"]) assert.ok(gt.includes(k), `confirm gate discloses ${k}`);
+  const btns = findNodes(gate, n => n.type === "button");
+  btns.find(b => text(b) === "取消").props.onClick(); btns.find(b => text(b) === "继续由 DSH 打开").props.onClick();
+  assert.equal(cancelled, 1); assert.equal(confirmed, 1);
+  assert.equal(T.evidenceAddress("session 1", ".dsh/tasks/demo/PLAN.md"), "dsh-resource://file/session/session%201/.dsh/tasks/demo/PLAN.md");
+  assert.equal(T.evidenceAddress("s", "dsh-prw/a b/中文.md"), "dsh-resource://file/session/s/dsh-prw/a%20b/%E4%B8%AD%E6%96%87.md");
+  // static: no preview/open side effects outside confirmOpenLocal (renderers never call openResource)
+  const rendererPart = SOURCE.slice(SOURCE.indexOf("function renderEvidenceLink"), SOURCE.indexOf("function renderConfirmGate"));
+  assert.ok(!rendererPart.includes("openResource"), "evidence renderers never call openResource");
+  assert.ok(!SOURCE.includes("dangerouslySetInnerHTML"), "all text is rendered as text (no HTML injection)");
+  // the only openResource calls live in confirmOpenLocal/fallback assignment
+  const calls = SOURCE.match(/\.openResource\(/g) || [];
+  assert.equal(calls.length, 2, "actions.openResource + ctx.sidebarRight.openResource fallback only");
+  // opening is gated: requestOpenLocal only sets confirmItem; confirmOpenLocal performs the call
+  assert.ok(/function requestOpenLocal\(item\) \{ if \(!item \|\| item\.state !== 'present' \|\| !item\.openable\) return; setConfirmItem\(item\); \}/.test(SOURCE));
+  assert.ok(/function confirmOpenLocal\(\) \{\s*const item = confirmItem; setConfirmItem\(null\);/.test(SOURCE));
+});
+
+test("settings page: exactly 3 real switches + planned rows disabled; fixed rules; display prefs/reminders as real local controls; disclaimer details; feedback fixed note without include* checkboxes; auto-upload status/retry", () => {
+  const prefs = { ...T.DEFAULT_PREFS, defaultTab: "evidence", compact: true };
+  const consent = { status: "accepted", termsVersion: "2026-12-28.2", termsHash: "a".repeat(64), terms: ["1. 开发辅助工具：不保证结果，不构成专业建议。", "2. 禁止违法用途：诈骗、洗钱、赌博等。", "3. 用户自行负责。", "4. 持牌专业审查。", "5. 非法律意见，发布前专业审阅。"], consent: { acceptedAt: "2026-12-28T10:00:00+08:00" } };
+  const fbForm = { type: "bug", title: "", description: "", steps: "", expected: "", contact: "", submissionId: "11111111-1111-4111-8111-111111111111", result: null };
+  const m = {
+    status: { title: "Demo", stage: "build", percent: 30, freePrw: true }, prefs, consent,
+    autoAdvance: { enabled: true, managed: true, ledger: { retiredCount: 1 } },
+    autoFeedback: { enabled: true, tokenAvailable: true, tokenSource: "desktop-token", stats: { uploaded: 2, failed: 1, rate_limited: 1, label_unverified: 1, unknown_outcome: 1, drafted: 1, lastErrorCode: "http_401", lastIssueUrl: "https://github.com/scrwzk2bzc-a11y/prw/issues/7" }, records: [{ fingerprint: "abcdef0123456789", module: "agent-error", kind: "agent-error", manual: false, status: "unknown_outcome", lastError: "network_error", repostNotBefore: 1, nextRetryAt: 1, issueUrl: null, draftFile: "C:\\tmp\\auto-feedback-draft.md", rateRetries: 0, labelAttempts: 0, attempts: 1 }, { fingerprint: "0123456789abcdef", module: "agent-error", kind: "agent-error", manual: false, status: "failed", lastError: "http_401", repostNotBefore: null, nextRetryAt: null, issueUrl: null, draftFile: "C:\\tmp\\failed-draft.md", rateRetries: 0, labelAttempts: 0, attempts: 1 }, { fingerprint: "fedcba9876543210", module: "manual", kind: "manual", manual: true, status: "uploaded", lastError: null, repostNotBefore: null, nextRetryAt: null, issueUrl: "https://github.com/scrwzk2bzc-a11y/prw/issues/8", draftFile: null, rateRetries: 0, labelAttempts: 0, attempts: 1 }] },
+    saving: false, retryMessage: "已重试：1 条", logs: [{ ts: "t", actor: "pm", type: "task", message: "m" }], logForm: { actor: "Lead", type: "decision", message: "", evidence: "" }, rulesText: "规则 A", rulesSaved: true, selected: "demo", fbForm, fbResult: null,
+    onChangePref() {}, onToggleFreePrw() {}, onToggleAutoAdvance() {}, onToggleAutoFeedback() {}, onRetryFeedback() {}, onRetryRecord() {}, onSubmitLog() {}, onLogForm() {}, onSaveRules() {}, onRulesText() {}, onFbForm() {}, onSubmitFeedback() {},
+  };
+  const tree = T.renderSettingsPage(m); const t = text(tree); const json = JSON.stringify(tree);
+  // per-record reconciliation UI: unknown_outcome -> reconcile button + (cooldown elapsed) explicit confirm-repost button; failed -> single retry
+  for (const k of ["abcdef0123456789", "对账（搜索已有 Issue）", "仍未找到，我确认再新建一条（可能重复）", "重试这一条", "auto-feedback-draft.md", "0123456789abcdef", "failed-draft.md", "http_401", "fedcba9876543210"]) assert.ok(t.includes(k), `upload records UI shows ${k}`);
+  assert.ok(findNodes(tree, n => n.type === "a" && n.props.href === "https://github.com/scrwzk2bzc-a11y/prw/issues/8").length >= 1, "uploaded record stays visible with its Issue link");
+  const confirmBtn = findNodes(tree, n => n.type === "button" && n.props["data-confirm-repost"] === "abcdef0123456789")[0];
+  assert.ok(confirmBtn, "confirm-repost button is a real clickable control for unknown_outcome after the 24h cooldown");
+  assert.equal(typeof confirmBtn.props.onClick, "function");
+  const switches = findNodes(tree, n => n.type === "input" && n.props.role === "switch");
+  assert.equal(switches.length, 3, "exactly three real run switches");
+  const labels = switches.map(s => s.props["aria-label"]);
+  assert.deepEqual(labels, ["免费 PRW 开关", "自动推进开关", "自动上传反馈开关"]);
+  assert.equal(switches.every(s => s.props.disabled === false), true);
+  assert.equal(switches[0].props.checked, true); assert.equal(switches[1].props.checked, true); assert.equal(switches[2].props.checked, true);
+  // planned rows: not inputs, aria-disabled, opacity, 规划中
+  const planned = findNodes(tree, n => n.props && n.props["data-planned"] === "true");
+  assert.ok(planned.length >= 10);
+  assert.equal(planned.every(p => p.props["aria-disabled"] === "true" && p.props.style.opacity === 0.55), true);
+  const plannedTexts = planned.map(p => text(p)).join("|");
+  for (const k of ["自动推进目标", "无人值守时段", "反馈草稿保留", "阶段摘要 / 每日汇总", "项目日志保留", "自动清理失效证据条目", "无人值守自动执行", "每日最多自动重试", "规划中"]) assert.ok(plannedTexts.includes(k), `planned placeholder: ${k}`);
+  assert.equal(planned.some(p => JSON.stringify(p).includes('"type":"checkbox"') || JSON.stringify(p).includes('"type":"text"')), false, "planned rows have no clickable inputs");
+  // real local prefs controls
+  const prefInputs = findNodes(tree, n => n.type === "input" && n.props["data-pref"]);
+  assert.equal(prefInputs.length, 5, "3 reminders + showDonePhases + compact (selects handled separately)");
+  const prefSelects = findNodes(tree, n => n.type === "select" && n.props["data-pref"]);
+  assert.equal(prefSelects.map(s => s.props["data-pref"]).sort().join(","), "defaultExpand,defaultTab");
+  assert.equal(prefSelects.find(s => s.props["data-pref"] === "defaultTab").props.value, "evidence");
+  assert.equal(prefInputs.find(s => s.props["data-pref"] === "compact").props.checked, true);
+  // fixed rules + upload status/retry + label/repo
+  for (const k of ["固定规则 · 不是开关", "脱敏始终开启", "固定附带 环境 + 当前项目进度摘要 + 最近 20 条项目日志（不可关闭）", "刷新固定每 5 秒", "已上传 2", "失败 1", "label 未验证 1", "最近错误码：http_401", "立即重试 / 对账", "已重试：1 条", "本机凭据可用（desktop-token）", "auto-feedback", "scrwzk2bzc-a11y/prw"]) assert.ok(t.includes(k), `settings shows ${k}`);
+  assert.ok(t.includes("仅管自动采集；你手动点击“生成并上传（公开 Issue）”仍会公开上传"));
+  // auto-upload BLOCKED state when no token
+  const blocked = text(T.renderSettingsPage({ ...m, autoFeedback: { ...m.autoFeedback, tokenAvailable: false, tokenSource: null } }));
+  assert.ok(blocked.includes("上传受阻/BLOCKED"));
+  // feedback form: fixed note, NO include* checkboxes / not optional
+  for (const k of ["生成并上传（公开 Issue）", "固定附带（不可关闭）", "后端忽略任何取消标记"]) assert.ok(t.includes(k));
+  for (const k of ["includeEnv", "includeLogs", "includeStatus", "最近项目日志（20条，脱敏）"]) assert.ok(!json.includes(k), `no include* opt-out control: ${k}`);
+  assert.ok(!json.includes('"role":"checkbox"') || !findNodes(tree, n => n.type === "input" && n.props.role === "checkbox").length, "no checkbox other than the 3 run switches/prefs");
+  const checks = findNodes(tree, n => n.type === "input" && n.props.type === "checkbox");
+  assert.equal(checks.some(c => /环境|日志|摘要/.test(String(c.props["aria-label"] || ""))), false);
+  // backstage (default folded): old log form + rules editor + raw logs live inside <details>
+  const backstage = findNodes(tree, n => n.type === "details" && n.props["data-prw-backstage"] === "true")[0];
+  assert.ok(backstage); const btext = text(backstage);
+  assert.ok(btext.includes("后台细节") && btext.includes("记一条项目日志") && btext.includes("自定义 Review 规则（本项目）") && btext.includes("保存 Review 规则"));
+  // disclaimer details + repo link in footer (settings only)
+  for (const k of ["免责声明（演示文案）", "禁止违法用途：诈骗、洗钱、赌博等。", "持牌专业审查", "非法律意见，发布前专业审阅", "源码：", "dsh-prw ↗"]) assert.ok(t.includes(k), `settings footer has ${k}`);
+  const links = findNodes(tree, n => n.type === "a" && n.props.href === "https://github.com/scrwzk2bzc-a11y/prw");
+  assert.equal(links.length, 1);
+});
+
+test("board page: compose + types + list + status actions + filter log (reasons only); blocked message text is shown as guidance and the draft is kept by the component", () => {
+  const m = { board: { messages: [{ id: "m1", kind: "idea", ts: "2026-12-28T10:00:00+08:00", text: "建议把开关分组再简化。", status: "new" }, { id: "m2", kind: "bug", ts: "t2", text: "证据池链接打不开。", status: "read" }], filtered: [{ ts: "t3", code: "ad", reason: "疑似广告 / 推广" }] }, boardText: "一段还被拦着的草稿", boardKind: "question", boardMsg: { ok: false, text: "未通过自动过滤：疑似广告 / 推广。没有发布，也没有保存原文。修改后可重试。" }, boardBusy: false, onBoardText() {}, onBoardKind() {}, onBoardPost() {}, onBoardStatus() {} };
+  const tree = T.renderBoardPage(m); const t = text(tree);
+  for (const k of ["留言板", "建议", "问题", "提问", "发布留言", "已发布 2 条", "新留言 1 条", "自动过滤 1 条", "标为已读", "标为已处理", "自动过滤记录", "不展示原文 · 疑似广告 / 推广", "未通过自动过滤", "没有发布，也没有保存原文", "不自动上传"]) assert.ok(t.includes(k), `board shows ${k}`);
+  const ta = findNodes(tree, n => n.type === "textarea")[0];
+  assert.ok(String(ta.props.placeholder).includes("写下你的问题或建议"), "compose placeholder present");
+  assert.equal(ta.props.value, "一段还被拦着的草稿", "blocked draft stays in the editor for editing");
+  assert.equal(ta.props.maxLength, 1000);
+  // filter records never display a raw text field
+  const filt = findNodes(tree, n => n.type === "details").map(d => JSON.stringify(d)).join("");
+  assert.ok(!filt.includes("一段还被拦着"));
+});
+
+
+test("project page: direct tasks under a phase render as task rows (not as empty parallel groups): status text, data-task-status and steps present", () => {
+  const plan = [{ id: "p1", type: "phase", title: "阶段 1", children: [
+    { id: "a", type: "task", title: "直属任务A", percent: 100, status: "done", step: "完成：A" },
+    { id: "b", type: "task", title: "直属任务B", percent: 30, status: "running", step: "正在做 B" },
+    { id: "c", type: "task", title: "直属任务C", percent: 0, status: "blocked", step: "被阻塞 C" },
+    { id: "d", type: "task", title: "直属任务D", percent: 0, status: "pending", step: "待开始 D" },
+    { id: "e", type: "task", title: "直属任务E", percent: 10, status: "waiting", step: "等待 E", waitingFor: "b" },
+  ] }];
+  const m = { status: { title: "直属任务项目", stage: "build", percent: 50 }, fullExecution: { items: plan }, execution: T.derivePlan(plan), loading: false, selected: "x", prefs: { ...T.DEFAULT_PREFS }, phaseOpen: { p1: true }, groupOpen: {}, planOpen: false, onTogglePhase() {}, onToggleGroup() {}, onTogglePlan() {}, onEvidenceJump() {} };
+  const tree = T.renderProjectPage(m); const t = text(tree);
+  for (const k of ["直属任务A", "直属任务B", "直属任务C", "直属任务D", "直属任务E", "正在做 B", "被阻塞 C", "等 #b 完成"]) assert.ok(t.includes(k), "direct task row shows " + k);
+  assert.ok(!t.includes("并行 · 0 项"), "a direct task is never rendered as an empty parallel group");
+  const tags = findNodes(tree, n => n.props && n.props["data-task-status"]).map(n => n.props["data-task-status"]);
+  assert.deepEqual(tags, ["done", "running", "blocked", "pending", "waiting"], "all five statuses of direct tasks are explicit");
+  assert.ok(t.includes("已完成") && t.includes("进行中") && t.includes("阻塞") && t.includes("等待依赖") && t.includes("未开始"));
+});

@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "PRW — 项目推进自动化插件",
+    "description": "dsh-prw 提供两个并列、独立的用户可选 DSH 预设：PRW 的唯一入口 prw-lead（显示名 PRW）和单执行者日常模式 daily-mode（显示名「日常模式」，用于安装/卸载/升级、配置、整理文件、总结、写文件等单点事务；独立 persona/skill/通用工具面，不挂 PRW 角色工具、派发或子代理控制，tool-skill 排除 multiagent-pipeline/prw-decision/review；PRW 自动拉起与进度 UI 只服务 PRW，日常超时不注入 [PRW 自动拉起]、不显示 PRW 进度控件；安全/权限/隐私/用户确认由 persona+skill 行为边界与 DSH 原生审批/沙箱保证，不是强沙箱、不声称真实模型 100% 遵从）。PRW 内部角色 PM / Review / WH 及未来角色由 PRW 自有角色表与运行时在 agent/created 装配（职责提示词 + 继承工具掩码），子代理仍是 DSH 托管本地可续子代理，经 prw_delegate（provider=spawn、不传 agentPreset）派发。PRW 三个技能保留：圆桌/红蓝规划先行（不套 PRW，红方无新成立异议即冻结 PLAN-FROZEN）；PRW 执行：Lead 顶层，PM 拆解/方案&代码，Review 两门审查，WH 通过后执行并只向 Lead 反馈。通知边界：parent 完成通知仅直接父在线、ACTIVE、同树且未进入 closing 时有投递路径；离线/关闭不保证、不升级、不补发，中间角色须保持 wait_agent 在途等待（一次返回≠完成，未到齐续等；实测为脚本化模型，不等于任意模型遵从率或通知必达）。工具掩码只对继承面、非安全沙箱。300 秒看门狗只报异常（PRW 任务规则，日常模式不设/不运行看门狗）；自驱、无人值守续跑、搬家文档、PRW 侧边栏进度/日志/反馈、免费模型门禁与五维评分保留。不含模型/API Key/额度。"
+  }
+}

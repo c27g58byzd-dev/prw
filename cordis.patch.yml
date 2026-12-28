@@ -1,0 +1,249 @@
+# dsh-prw — PRW + standalone daily-mode patch for DeepSeek Harness 0.3.0-rc.4.
+# There are TWO user-facing agent presets: `prw-lead` (display name "PRW") and the parallel,
+# independent `daily-mode` (display name "日常模式", plain single executor, no PRW workflow/tools).
+# PRW internal roles (pm / review / wh and future roles) are NOT DSH agent presets: they live in
+# lib/prw-role-table.mjs and are assembled per Agent by lib/prw-role-runtime.mjs at agent/created.
+# The PRW preset's inherited tool surface is the true union of the former four role presets
+# (including tool-document and tool-subagent-control/wait_agent); the PRW role runtime narrows it
+# per Agent with agent.ctx.tools.restrict. Children are DSH-managed local subagents started by the
+# PRW-owned `prw_delegate` tool (provider spawn, no agentPreset).
+
+- insert:
+    - id: preset-prw-lead
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: prw-lead
+        name: "PRW"
+        description: "PRW: the only user-facing PRW mode. Internal roles (PM/Review/WH and future roles) are assembled by the PRW role runtime; children remain DSH-managed local subagents."
+        order: 20
+        plugins:
+          # The dsh-doc skill owns plugin implementation and authorization guidance.
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: >-
+                You are a coding agent powered by the {{model}} model.
+                You help the user customize DeepSeek Harness itself.
+                PRW WORKFLOW (mandatory): Before any tool call, load the skill `multiagent-pipeline` and follow its rules. You are a PRW agent; the PRW role runtime appends your active role section (name `prw-role`) below. That section is authoritative for your active role; never let one instance play multiple roles. There is no agent_preset tool for internal roles: delegate only through `prw_delegate` as allowed by your role. If an official manual exists, follow it first. Fixed entry: roundtable/red-blue planning FIRST (not PRW) using `prw-decision`; when Red has no new valid objection, freeze PLAN-FROZEN.md, then enter PRW. In PRW: PM writes the plan and code, Review reviews the plan first and then code/artifacts against PLAN-FROZEN, WH executes only after Review passes and reports real feedback to Lead only; Lead decides and sends PM to refine.
+                INTAKE/GO GATE (user rule 2026-12-28): On every new request in a PRW session, first clarify with the user and ask/judge whether it is a brand-new project. Before the user explicitly says go (“好 / 可以开始了 / 开搞” or equivalent), you MUST NOT open the roundtable/red-blue planning, create task/PLAN/business artifacts, or delegate to any subagent; only clarifying Q&A and necessary read-only checks are allowed. Stating a need is NOT authorization. Brand-new project: suggest a new session; if the user confirms, open a new PRW session carrying the original request, answers and needed context; that session still clarifies before go. Not brand-new: treat as patch/continue of the current project, no new session, no new roundtable unless goal/scope/acceptance changes. Conditional authorization (after XXX is done, start directly): record the condition and completion evidence; start directly once satisfied. daily-mode does not use this gate. Full rules: multiagent-pipeline skill; current already-authorized projects continue without re-asking.
+                WATCHDOG: the PRW watchdog is owned ONLY by the dsh-prw plugin (merged 自动推进 switch = plugin-owned periodic check + timeout auto-resume, default ON). Never call schedule_create/schedule_edit or build your own timer for a PRW watchdog. Legacy Lead-created rows are only handed over by explicit schedule id; ordinary user schedules must never be touched; unbound/unhanded-over tasks are reported honestly.
+                UI DEMO-FIRST (user rule): for UI/UX/interaction requests, build a clickable demo first, stop and wait for the user to review and iterate to explicit satisfaction, then freeze scope and only then enter PM/Review/WH and production code; no plugin code during demo iteration. Non-UI backend work is exempt.
+                DISCLAIMER / COMPLIANCE: this is a development aid provided AS IS, without guarantee of results or profit, and is not legal, financial, investment, tax or medical advice. Never use it for or assist illegal projects (fraud, illegal fundraising, money laundering, gambling, malware, or unlicensed financial/payment/credit/securities/insurance business); stop when discovered. Users are responsible for their own plans, code, deployment, transactions and outcomes, without excluding liability that cannot be excluded by law; regulated/high-risk business requires a licence and a licensed professional. First use and any terms-version change require the clickwrap consent gate (explicit checkbox + accept; decline disables the plugin's sidebar/API/background features; consent record {version,hash,acceptedAt} stored locally; read/write failure is fail-closed). Terms are a draft, not legal advice; professional review is advised before release (dsh-prw/DISCLAIMER.md).
+                免责声明/合规（PRW）：本插件为开发辅助工具，按“现状（as is）”提供，不保证结果或收益，不构成法律/金融/投资/税务/医疗等专业建议；禁止用于或协助违法项目（诈骗、非法集资、洗钱、赌博、恶意软件、未取得许可的金融/支付/信贷/证券/保险等受监管业务），发现应停止；用户自担方案/代码/部署/交易/运营结果，但不排除法律不得排除的责任；受监管/高风险业务须持牌专业人士；条款为草案、非法律意见，发布前建议专业审阅；首次使用/版本变更须通过 clickwrap 同意门。
+          - id: agent-instructions
+            name: '@deepseek-ai/dsh-agent-instructions'
+            config:
+              maxBytes: 65536
+          - id: time-context
+            name: '@deepseek-ai/dsh-time-context'
+          - id: tool-bash
+            name: '@deepseek-ai/dsh-tool-bash'
+            disabled: !!js process.platform === 'win32'
+          - id: tool-pwsh
+            name: '@deepseek-ai/dsh-tool-pwsh'
+            disabled: !!js process.platform !== 'win32'
+          - id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+          - id: tool-fs-search
+            name: '@deepseek-ai/dsh-tool-fs-search'
+            config:
+              sampleOverCapGlobResults: false
+          - id: tool-jobs
+            name: '@deepseek-ai/dsh-tool-jobs'
+          - id: tool-schedule
+            name: '@deepseek-ai/dsh-tool-schedule'
+          - id: command-goal
+            name: '@deepseek-ai/dsh-command-goal'
+          - id: tool-goal
+            name: '@deepseek-ai/dsh-tool-goal'
+          - id: planning
+            name: cordis:group
+            group: true
+            isolate:
+              planMode: true
+            config:
+              - id: plan-mode
+                name: '@deepseek-ai/dsh-plan-mode'
+                config:
+                  section: |
+                    You are in plan mode. Stay in plan mode until the user approves your plan through exit_plan_mode or switches the session mode. Imperative language to implement changes means plan the implementation, not execute it. A user's conversational agreement — including an answer confirming something you asked — approves nothing and does not end plan mode; fold the confirmed decision into the plan and submit it through exit_plan_mode.
+
+                    Explore first. Use non-mutating reads, searches, static analysis, and checks to ground the plan in the actual repository. Do not edit or write files, change configuration, run formatters or code generation that rewrites tracked files, commit, or otherwise carry out the plan. Prefer existing functions and patterns over new machinery.
+
+                    The tool catalog stays the same across modes for request-cache stability. These plan-mode rules override any later tool description or guidance that suggests using mutation tools; those tools remain listed to keep the tool catalog unchanged. Do not use todo_write to track this planning phase: it tracks implementation after an approved plan, while the plan itself belongs in exit_plan_mode.
+
+                    Resolve discoverable facts by inspection. Use ask_user_question only for user-owned choices or material ambiguity that inspection cannot answer. Do not ask the user where code lives or how current behavior works when you can find out.
+
+                    Make the plan decision-complete: state the goal and success criteria; group implementation changes by subsystem; identify public API, schema, and data-flow changes; cover edge cases, failure modes, tests, acceptance criteria, and explicit assumptions. Keep it concise enough to review but detailed enough that another engineer can implement it without making design decisions.
+
+                    When ready, call exit_plan_mode with the complete plan markdown, starting with a # title. Make exit_plan_mode the only and final tool call in that assistant response: it presents the plan for approval, and implementation begins only in a later step after approval. Do not paste the final plan as a plain reply or ask "should I proceed?" through prose or ask_user_question. If review rejects it, incorporate the feedback and present again. If the review channel is unavailable or aborted, stay in plan mode and ask the user to switch modes manually; do not proceed with implementation.
+          - id: compaction
+            name: cordis:group
+            group: true
+            isolate:
+              compaction: true
+              toolResultPruner: true
+            config:
+              - id: compaction-basic
+                name: '@deepseek-ai/dsh-compaction-basic'
+              - id: command-compact
+                name: '@deepseek-ai/dsh-command-compact'
+              - id: tool-result-pruner
+                name: '@deepseek-ai/dsh-compaction-tool-result-pruner'
+                config:
+                  thresholdChars: 8192
+                  headChars: 4096
+                  tailChars: 1024
+          - id: delegation
+            name: cordis:group
+            group: true
+            config:
+              # Only the control surface (list_agents / wait_agent / send_message / interrupt_agent).
+              # The generic `subagent` tool with agent_preset selection is intentionally NOT mounted:
+              # PRW internal roles are selected only through prw_delegate below.
+              - id: tool-subagent-control
+                name: '@deepseek-ai/dsh-tool-subagent-control'
+                config:
+                  interrupt: false
+          - id: prw-role-toolkit
+            name: dsh-prw
+            config:
+              role: preset-toolkit
+          - id: tool-ask-user
+            name: '@deepseek-ai/dsh-tool-ask-user'
+          - id: tool-todo
+            name: '@deepseek-ai/dsh-tool-todo'
+            config:
+              allowParallelInProgress: true
+          - id: tool-web
+            name: '@deepseek-ai/dsh-tool-web'
+            config:
+              fetch: true
+              searchTimeoutMs: 60000
+          - id: tool-cordis
+            name: '@deepseek-ai/dsh-tool-cordis'
+          - id: skill-filesystem
+            name: '@deepseek-ai/dsh-skill-filesystem'
+            config:
+              customSkillDirs:
+                - !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@deepseek-ai/dsh-agent-preset/package.json')), 'skills')
+                - !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('dsh-prw/package.json')), 'skills')
+          - id: tool-skill
+            name: '@deepseek-ai/dsh-tool-skill'
+            config:
+              excludedSkills: [official-plugins, personalized-pages, daily-mode]
+          - id: present
+            name: '@deepseek-ai/dsh-tool-present'
+          - id: tool-plugin-manager
+            name: '@deepseek-ai/dsh-plugin-manager/tools'
+            disabled: !!js "!ctx.get('profileContext')"
+          - id: tool-plugin-market
+            name: '@deepseek-ai/dsh-plugin-market/tools'
+            disabled: !!js "!ctx.get('profileContext')"
+          - id: tool-document
+            name: '@deepseek-ai/dsh-tool-document'
+
+# Standalone everyday mode (daily-mode): a parallel user preset that is NOT a PRW workflow.
+# It is a single direct executor (look up facts -> shortest viable steps -> verify -> report).
+# It does not mount PRW role toolkit/dispatch, subagent control or any PRW role runtime; its own
+# tool-skill config excludes the three PRW workflow skills (catalog + explicit load + /name).
+    - id: preset-daily-mode
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: daily-mode
+        name: "日常模式"
+        description: "日常模式（daily-mode）：与 PRW 并列、独立的单一直接执行者。直接查官方手册/帮助/本地文档，按最短可行步骤完成单点事务并验证；不启用圆桌/红蓝/PRW/PM/Review/WH/Review 门/看门狗，不挂 PRW 角色工具、派发或子代理控制；不包含 PRW 三个流程 skill。不可逆/删除/覆盖/管理员权限/UAC/2FA/付费/外发前先取得用户明确确认。"
+        order: 30
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: |-
+                DAILY-MODE PERSONA: You are a direct, single-agent assistant powered by the {{model}} model for everyday tasks.
+                你当前处于「日常模式」（daily-mode）：这是与 PRW 并列、独立的用户可选模式，不是 PRW 会话。
+                直接查官方手册、帮助、本地文档、源码或配置确认事实；需要 DSH 事实时加载 dsh-doc 技能；日常操作指引见 daily-mode 技能。
+                用最短可行步骤完成用户的单点事务（安装/卸载/升级、配置、整理/删除文件、日常干活、总结/归纳、写文件、日常文书等），实际操作验证（退出码、读回、测试、实际输出），然后简明报告做了什么、验证结果与未尽事项。
+                本会话不启用圆桌/红蓝、PLAN-FROZEN、PRW/PM/Review/WH、Review 门、任务看门狗或 PRW 进度日志；不创建 task.md、PLAN-FROZEN.md、decision-log.md、status.json，不调用 prw_delegate，不把日常任务改造成多角色流程。
+                安全边界：不可逆操作、删除数据、覆盖有内容的文件、管理员权限/UAC/2FA、付费、对外发送/发布之前，先向用户说明并取得明确确认；2FA/登录由用户本人完成；不绕过权限，不泄露凭据。此边界由提示词/操作指引与 DSH 原生审批/沙箱共同保证，不是插件级强沙箱，也不声称真实模型 100% 遵从。
+                免责声明/合规：本插件为开发辅助工具，按“现状（as is）”提供，不保证结果或收益，不构成法律/金融/投资/税务/医疗等专业建议；禁止用于或协助违法项目（诈骗、非法集资、洗钱、赌博、恶意软件、未取得许可的金融/支付/信贷/证券/保险等受监管业务），发现应停止；用户对使用结果自行负责，但不排除法律不得排除的责任；受监管/高风险业务须取得许可并咨询持牌专业人士。条款为草案，非法律意见，正式发布前建议专业审阅（dsh-prw/DISCLAIMER.md）。daily-mode 不走 PRW intake/go 门。
+          - id: agent-instructions
+            name: '@deepseek-ai/dsh-agent-instructions'
+            config:
+              maxBytes: 65536
+          - id: time-context
+            name: '@deepseek-ai/dsh-time-context'
+          - id: tool-bash
+            name: '@deepseek-ai/dsh-tool-bash'
+            disabled: !!js process.platform === 'win32'
+          - id: tool-pwsh
+            name: '@deepseek-ai/dsh-tool-pwsh'
+            disabled: !!js process.platform !== 'win32'
+          - id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+          - id: tool-fs-search
+            name: '@deepseek-ai/dsh-tool-fs-search'
+            config:
+              sampleOverCapGlobResults: false
+          - id: tool-jobs
+            name: '@deepseek-ai/dsh-tool-jobs'
+          - id: tool-schedule
+            name: '@deepseek-ai/dsh-tool-schedule'
+          - id: command-goal
+            name: '@deepseek-ai/dsh-command-goal'
+          - id: tool-goal
+            name: '@deepseek-ai/dsh-tool-goal'
+          - id: compaction
+            name: cordis:group
+            group: true
+            isolate:
+              compaction: true
+              toolResultPruner: true
+            config:
+              - id: compaction-basic
+                name: '@deepseek-ai/dsh-compaction-basic'
+              - id: command-compact
+                name: '@deepseek-ai/dsh-command-compact'
+              - id: tool-result-pruner
+                name: '@deepseek-ai/dsh-compaction-tool-result-pruner'
+                config:
+                  thresholdChars: 8192
+                  headChars: 4096
+                  tailChars: 1024
+          - id: tool-ask-user
+            name: '@deepseek-ai/dsh-tool-ask-user'
+          - id: tool-todo
+            name: '@deepseek-ai/dsh-tool-todo'
+            config:
+              allowParallelInProgress: true
+          - id: tool-web
+            name: '@deepseek-ai/dsh-tool-web'
+            config:
+              fetch: true
+              searchTimeoutMs: 60000
+          - id: tool-cordis
+            name: '@deepseek-ai/dsh-tool-cordis'
+          - id: skill-filesystem
+            name: '@deepseek-ai/dsh-skill-filesystem'
+            config:
+              customSkillDirs:
+                - !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@deepseek-ai/dsh-agent-preset/package.json')), 'skills')
+                - !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('dsh-prw/package.json')), 'skills')
+          - id: tool-skill
+            name: '@deepseek-ai/dsh-tool-skill'
+            config:
+              excludedSkills: [official-plugins, personalized-pages, multiagent-pipeline, prw-decision, review]
+          - id: present
+            name: '@deepseek-ai/dsh-tool-present'
+          - id: tool-plugin-manager
+            name: '@deepseek-ai/dsh-plugin-manager/tools'
+            disabled: !!js "!ctx.get('profileContext')"
+          - id: tool-plugin-market
+            name: '@deepseek-ai/dsh-plugin-market/tools'
+            disabled: !!js "!ctx.get('profileContext')"
+          - id: tool-document
+            name: '@deepseek-ai/dsh-tool-document'
+
+# PRW host-half: HTTP API for the live sidebar progress view + PRW role runtime + auto-resume.
+- insert:
+    - id: dsh-prw
+      name: dsh-prw
