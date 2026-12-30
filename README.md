@@ -1,8 +1,8 @@
 # PRW 项目推进自动化插件（dsh-prw）
 
-> **版本区分**（2026-12-30）：**当前仓库 / 本机为 dsh-prw 0.5.0（大版本升级，尚未发布 npm；目标 beta，待发布，由 Lead 另行确认）**。npm 最新**已发布**为 **dsh-prw@0.3.0**（latest）；beta 标签最新**已发布**为 **0.4.0-preview.2**（**已发布 0.4.0-preview.2 仍为旧行为**：免费 PRW 开关禁用/旧文案，历史）。**0.4.0-preview.3 从未发布 npm**，是已并入 0.5.0 的历史预览快照（P2 免费 PRW 后端+生产 client.js UI、圆桌席位首次落地）。**0.5.0 已包含并延续这些能力**，另有 JSON 宽容读取与展示兼容、付费兜底（可能收费）、中文可读化等；**0.5.0 尚未发布**，npm 安装/更新/回退得到的仍是已发布版本。详见 PREVIEW.md、CHANGELOG.md。
+> **版本区分**（2026-12-30）：**当前仓库 / 本机为 dsh-prw 0.5.0（大版本升级，已发布于 npm beta，2026-12-30）**。**npm latest 仍为 dsh-prw@0.3.0**（latest 未升级到 0.5.0）；**旧 beta 0.4.0-preview.2**（**已发布 0.4.0-preview.2 仍为旧行为**：免费 PRW 开关禁用/旧文案，历史）；**0.4.0-preview.3 从未发布 npm**，是已并入 0.5.0 的历史预览快照（P2 免费 PRW 后端+生产 client.js UI、圆桌席位首次落地）。**0.5.0 已包含并延续这些能力**，另有 JSON 宽容读取与展示兼容、付费兜底（可能收费）、中文可读化等；安装时 `npm i -g dsh-prw@beta` 得到 0.5.0，`@latest` 仍为 0.3.0。详见 PREVIEW.md、CHANGELOG.md。
 
-## 0.5.0 更新摘要（尚未发布，目标 beta）
+## 0.5.0 更新摘要（已发布 npm beta，2026-12-30）
 
 0.5.0 汇总 0.4.0-preview.3 之后已提交的插件能力（只列已实现；逐项明细见 CHANGELOG.md「0.5.0」条目）：
 
@@ -92,7 +92,7 @@ dsh plugin --profile web add dsh-prw
 - 选 **PRW**：把任务告诉它 → 它先走圆桌规划 → 质疑席无新异议 + 成本席问题全部闭环 + 所有保留提议有不可再精简证据 → 冻结 PLAN-FROZEN → 再进 PRW 执行（不再有 PM/Review/WH 模式可选）。
 - 选 **日常模式**：直接说单点事务目标 → 它查官方手册/帮助/本地文档 → 用最短可行步骤操作 → 实际验证 → 简明报告。见下节。
 
-> **版本（2026-12-30 更新）**：npm 最新**已发布**为 **dsh-prw@0.3.0**（latest）；beta 标签最新**已发布**为 **0.4.0-preview.2**（旧行为；记录见 CHANGELOG）；当前仓库/本机为 **0.5.0（尚未发布 npm，目标 beta，待发布）**；0.4.0-preview.3 从未发布（未发布历史快照，已并入 0.5.0）；旧 dsh-pjw@0.2.0 已 deprecated（Legacy-migrate-to-dsh-prw）。
+> **版本（2026-12-30 更新）**：**dsh-prw 0.5.0 已发布于 npm beta（2026-12-30）**；**npm latest 仍为 0.3.0**（`@latest` 得到 0.3.0，`@beta` 才是 0.5.0）；**旧 beta 0.4.0-preview.2** 仍是历史旧行为（记录见 CHANGELOG）；0.4.0-preview.3 从未发布（未发布历史快照，已并入 0.5.0）；旧 dsh-pjw@0.2.0 已 deprecated（Legacy-migrate-to-dsh-prw）。本次发布后文档状态更正只进 GitHub，不再 npm 发布（tarball 已定格）。
 
 ## 日常模式（daily-mode）
 

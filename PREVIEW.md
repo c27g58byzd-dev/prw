@@ -1,8 +1,8 @@
-# dsh-prw 0.5.0 — 预览/未发布说明
+# dsh-prw 0.5.0 — 发布说明（已发布于 npm beta，2026-12-30）
 
-> **发布状态（2026-12-30）**：当前仓库 / 本机为 **dsh-prw 0.5.0**（大版本升级），**尚未发布 npm**（目标 beta，待发布，由 Lead 另行确认）。npm 最新**已发布**版本为 **0.3.0**（latest）；beta 标签最新**已发布**为 **0.4.0-preview.2**（旧行为：免费 PRW 开关禁用/旧文案，历史）。**0.4.0-preview.3 从未发布 npm**，是已并入 0.5.0 的历史预览快照（记录见 CHANGELOG）；[历史] 0.4.0-preview.1 发布记录见 CHANGELOG。**0.5.0 尚未发布**：npm 安装/更新/回退得到的仍是已发布版本。
+> **发布状态（2026-12-30）**：**dsh-prw 0.5.0 已发布于 npm beta（2026-12-30）**。**npm latest 仍为 0.3.0**（`npm i -g dsh-prw@latest` 得到 0.3.0，`@beta` 才是 0.5.0）；**旧 beta 0.4.0-preview.2** 仍是历史旧行为（免费 PRW 开关禁用/旧文案）；**0.4.0-preview.3 从未发布 npm**，是已并入 0.5.0 的历史预览快照（记录见 CHANGELOG）；[历史] 0.4.0-preview.1 发布记录见 CHANGELOG。
 
-## 已包含（0.5.0，当前仓库/本机；尚未发布）
+## 已包含（0.5.0，已发布 npm beta，2026-12-30）
 
 - **圆桌规划 + 成本席（已并入 0.5.0）**：Lead 主持（主持人 Lead，不占席、不替代方案席起草、不负责挑错）；默认 6 固定席（方案席/安全/用户视角/质疑席/任务划分席/成本）+ 任务级自定义席（名称≤30 / 角度≤80 / 可选提示词≤600；新增/停用/移除，自定义席排在成本席之前，增删下一轮生效，开轮快照 `current.seats`/`frozenRounds[].participants`）；各席只从本席视角发言；**成本席最小可实现动作审查**与硬门槛冻结（质疑席无新成立异议 + `costQuestionsClosed=true` + `minimalEvidenceComplete=true`）；记录种类 `proposal/objection/response/revision/note/cost_question/cost_response/minimal_evidence`；侧边栏第 2 个「圆桌」页签显示真实配置/本轮快照/记录/冻结记录（无记录显示「尚无圆桌记录（待命）」）；持久化 `roundtable/seats.json`（原子写、损坏 fail-safe、写动作 409 不覆盖）与 Lead 写的 `roundtable/ROUNDTABLE.json`；`GET/POST /api/prw-progress/roundtable-seats`（live PRW 根可写、子会话只读、daily/非 PRW/未知 403、额外 scope 字段忽略、同意门）。
 - **JSON 宽容读取**：`lib/prw-json-compat.mjs` 容忍 UTF-8 BOM/CRLF/首尾空白（错误只报行列，不回显原文）；任务进度、圆桌席位、付费兜底、自动推进、免费 PRW、consent、留言板、证据、角色身份、自动反馈状态、免费检测配置/响应等共享读取器同步兼容；旧 schema/坏字段不丢任务；`GET /task` 对畸形 status/plan 返回 `warnings`/`degraded` 诊断（不伪造进度）。
@@ -24,9 +24,9 @@
 
 ## 升级 / 回退
 
-- **0.5.0 尚未发布**：本任务不 commit/push/publish（由 Lead 另行确认发布到 npm beta）。在 0.5.0 发布前，`npm i -g dsh-prw@beta` / `@latest` 得到的仍是已发布版本（beta 最新 0.4.0-preview.2、latest 0.3.0）。
-- **升级**：当前仓库/本机已是 0.5.0；发布后从 0.4.0-preview.2 或 0.3.0 升级到 0.5.0 后需重启 DSH（或官方 `plugin_manager` 重载）使插件生效；数据目录 `$DSH_HOME/prw/`、任务文件（`.dsh/tasks/**`）、本地显示偏好键 `dsh-prw.ui-prefs.v1` 保持兼容；新增读取为宽容读取，不要求重写历史任务数据。
-- **回退**：用回已发布 0.4.0-preview.2 或 0.3.0 包即可（0.5.0 未发布前无 0.5.0 可回退）；0.5.0 新增的 `$DSH_HOME/prw/paid-fallback.json` 仅为单条路由记录（无凭据），旧版忽略未知文件；`paid-fallback.json` 仅首次真正需要或用户显式设置时创建，GET/子会话/关闭态不写盘；旧版不会读取 0.5.0 新增字段（保持原 schema 写入）；回退不删除任务数据。
+- **已发布 npm beta（2026-12-30）**：`npm i -g dsh-prw@beta` 安装 0.5.0；`npm i -g dsh-prw@latest` 仍安装 0.3.0（npm latest 仍为 0.3.0）。**发布后文档更正只进 GitHub，不再 npm 发布**：npm beta 上的 0.5.0 tarball 已定格，包内 README/PREVIEW/CHANGELOG 仍为发布时的状态说明；仓库与 GitHub 文档已更正为“已发布于 npm beta”。
+- **升级**：从 0.4.0-preview.2 或 0.3.0 升级到 0.5.0 后需重启 DSH（或官方 `plugin_manager` 重载）使插件生效；数据目录 `$DSH_HOME/prw/`、任务文件（`.dsh/tasks/**`）、本地显示偏好键 `dsh-prw.ui-prefs.v1` 保持兼容；新增读取为宽容读取，不要求重写历史任务数据。
+- **回退**：需要回退时用回已发布 0.4.0-preview.2 或 0.3.0 包即可（npm latest 仍为 0.3.0，也可直接安装 `@latest`；0.5.0 的 beta 也已发布，可指定 `dsh-prw@0.5.0`）；0.5.0 新增的 `$DSH_HOME/prw/paid-fallback.json` 仅为单条路由记录（无凭据），旧版忽略未知文件；`paid-fallback.json` 仅首次真正需要或用户显式设置时创建，GET/子会话/关闭态不写盘；旧版不会读取 0.5.0 新增字段（保持原 schema 写入）；回退不删除任务数据。
 - **条款/同意**：terms 版本 `2026-12-28.2`、hash `442b10e3…a3a2` 不变，无需重新同意；数据目录路径不变；同意记录仍为本机 `$DSH_HOME/prw/consent.json`（version/hash/acceptedAt）。
 
 ## 合规口径

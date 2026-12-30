@@ -164,12 +164,12 @@ test("F3/S4: credential never appears in result, blocked reasons, snapshot files
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-test("F4: CHANGELOG version headings are unique (no duplicate preview.2 section) and the top section is 0.5.0 (unpublished, target beta)", () => {
+test("F4: CHANGELOG version headings are unique (no duplicate preview.2 section) and the top section is 0.5.0 (published npm beta, 2026-12-30)", () => {
   const repo = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1")), "..");
   const s = fs.readFileSync(path.join(repo, "CHANGELOG.md"), "utf8");
   const heads = s.split(/\r?\n/).filter(l => l.startsWith("## "));
   assert.equal(new Set(heads).size, heads.length, "duplicate CHANGELOG headings: " + heads.filter((h, i) => heads.indexOf(h) !== i).join(" | "));
   assert.equal(heads.filter(h => h.includes("0.4.0-preview.2")).length, 1);
-  assert.ok(heads[0].startsWith("## 0.5.0 — 2026-12-30（未发布，目标 beta）"));
+  assert.ok(heads[0].startsWith("## 0.5.0 — 2026-12-30（已发布 npm beta）"));
   assert.equal(heads.filter(h => h.includes("0.4.0-preview.3")).length, 1);
 });

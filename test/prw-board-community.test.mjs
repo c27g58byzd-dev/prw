@@ -162,7 +162,7 @@ test("isolation: community card does not enter the consent gate, terms, auto-fee
   assert.ok(SOURCE.includes("renderBoardPage") && SOURCE.includes("renderCommunityCard()"));
 });
 
-test("release prep: package version 0.5.0, docs files whitelist, README/PREVIEW/CHANGELOG version notes and preserved P2 boundaries", () => {
+test("release: package version 0.5.0 (published npm beta 2026-12-30), docs files whitelist, README/PREVIEW/CHANGELOG version notes and preserved P2 boundaries", () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(REPO, "package.json"), "utf8"));
   assert.equal(pkg.version, "0.5.0");
   assert.ok(pkg.files.includes("docs"));
@@ -172,12 +172,15 @@ test("release prep: package version 0.5.0, docs files whitelist, README/PREVIEW/
   const readmeLines = readme.split(/\r?\n/);
   const readmeTop = readmeLines.find(l => l.startsWith("> **版本区分**"));
   assert.ok(readmeTop, "README top version note present");
-  assert.ok(readmeTop.includes("0.5.0"), "README top names the current unpublished 0.5.0");
+  assert.ok(readmeTop.includes("0.5.0"), "README top names the current 0.5.0");
   assert.ok(readmeTop.includes("beta"));
   assert.ok(readmeTop.includes("0.3.0"));
   assert.ok(readmeTop.includes("0.4.0-preview.2"), "README top names published preview.2 as history / old behavior");
-  assert.ok(readmeTop.includes("未发布 npm") && readmeTop.includes("P2 免费 PRW"), "README top states 0.5.0 is unpublished and carries the P2 work");
-  assert.ok(readmeTop.includes("生产 client.js UI") && readmeTop.includes("已发布 0.4.0-preview.2 仍为旧行为") && readmeTop.includes("待发布"));
+  assert.ok(readmeTop.includes("已发布于 npm beta") && readmeTop.includes("P2 免费 PRW"), "README top states 0.5.0 is published on npm beta and carries the P2 work");
+  assert.ok(readmeTop.includes("生产 client.js UI") && readmeTop.includes("已发布 0.4.0-preview.2 仍为旧行为"));
+  assert.ok(readmeTop.includes("npm latest 仍为 dsh-prw@0.3.0"), "README top keeps npm latest at 0.3.0");
+  assert.ok(!readmeTop.includes("尚未发布") && !readmeTop.includes("待发布"), "README top no longer says unpublished/pending");
+  assert.ok(!readmeTop.includes("npm 最新已发布 0.5.0") && !readmeTop.includes("latest 仍为 0.5.0"), "README top does not claim npm latest is 0.5.0");
   assert.ok(!readmeTop.includes("0.4.0-preview.1"), "README top does not name preview.1");
   assert.ok(readme.includes("QQ 用户群"));
   assert.ok(readme.includes("799310080"));
@@ -195,8 +198,10 @@ test("release prep: package version 0.5.0, docs files whitelist, README/PREVIEW/
   assert.ok(previewLines[2].includes("0.5.0"));
   assert.ok(previewLines[2].includes("beta"));
   assert.ok(previewLines[2].includes("0.3.0"));
-  assert.ok(previewLines[2].includes("尚未发布 npm"), "PREVIEW states 0.5.0 is not yet published");
-  assert.ok(!preview.includes("0.5.0 已发布") && !preview.includes("本 preview（0.5.0）已发布"), "0.5.0 is not claimed as already published before Lead publishes");
+  assert.ok(previewLines[2].includes("已发布于 npm beta"), "PREVIEW states 0.5.0 is published on npm beta");
+  const previewCurrent = preview.slice(0, preview.indexOf("## 历史：0.4.0-preview.3"));
+  assert.ok(!previewCurrent.includes("尚未发布") && !previewCurrent.includes("待发布"), "PREVIEW current no longer says unpublished/pending");
+  assert.ok(!previewCurrent.includes("npm 最新已发布 0.5.0") && !previewCurrent.includes("latest 为 0.5.0"), "PREVIEW does not claim npm latest is 0.5.0");
   assert.ok(preview.includes("留言板底部 QQ 用户群社区卡片"));
   assert.ok(preview.includes("799310080"));
   // P2 history: preview.3 was never published and is merged into 0.5.0; published preview.2 remains old behavior.
@@ -207,7 +212,7 @@ test("release prep: package version 0.5.0, docs files whitelist, README/PREVIEW/
   assert.ok(preview.includes("## 历史：0.4.0-preview.2"), "published preview.2 stays as a history section");
   const changelog = fs.readFileSync(path.join(REPO, "CHANGELOG.md"), "utf8");
   const clines = changelog.split(/\r?\n/);
-  assert.equal(clines.find((l) => l.startsWith("## ")), "## 0.5.0 — 2026-12-30（未发布，目标 beta）");
+  assert.equal(clines.find((l) => l.startsWith("## ")), "## 0.5.0 — 2026-12-30（已发布 npm beta）");
   assert.ok(!changelog.includes("Unreleased — P2"), "old Unreleased P2 heading replaced by the pending preview.3 entry");
   assert.ok(changelog.includes("## 0.4.0-preview.2 — preview (beta, 2026-12-28)"), "published preview.2 history preserved");
   assert.ok(changelog.includes("## 0.4.0-preview.3 — 历史预览快照（未发布 npm；已并入 0.5.0）"), "preview.3 is a never-published history snapshot");

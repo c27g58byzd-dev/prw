@@ -1,5 +1,6 @@
-// 0.5.0 release/docs assertions: current repository/local = 0.5.0 (not yet published to npm; target beta);
-// 0.4.0-preview.3 is a never-published history snapshot merged into 0.5.0; published 0.4.0-preview.2 stays old behavior.
+// 0.5.0 release/docs assertions: 0.5.0 was published to npm beta on 2026-12-30 (npm latest stays 0.3.0; docs correction
+// after release is GitHub-only, no npm republish); 0.4.0-preview.3 is a never-published history snapshot merged into
+// 0.5.0; the old beta 0.4.0-preview.2 stays historical old behavior.
 // Tests 5-7 (docs/*, skills/lib/cordis, global rules) are intentionally kept: those files are not modified by the
 // minimal 0.5.0 docs sync and still carry the historical 0.4.0-preview.3 wording.
 import test from "node:test";
@@ -15,24 +16,29 @@ const read = (rel) => fs.readFileSync(path.join(REPO, rel), "utf8");
 const OLD_CURRENT = ["生产 UI 待", "待用户看 demo", "待 demo 确认", "UI unchanged pending user demo", "仍未包含（P2-B）", "在本预览版未启用", "NOT shipped in 0.4.0-preview", "Unreleased — P2"];
 const noOld = (text, label) => { for (const k of OLD_CURRENT) assert.ok(!text.includes(k), `${label} must not keep old current-status wording: ${k}`); };
 
-test("package version is 0.5.0 and npm publication is never claimed", () => {
+test("package version is 0.5.0; 0.5.0 is published to npm beta (2026-12-30) while npm latest stays 0.3.0", () => {
   const pkg = JSON.parse(read("package.json"));
   assert.equal(pkg.version, "0.5.0");
   assert.equal(pkg.name, "dsh-prw");
   assert.ok(pkg.files.includes("client.js") && pkg.files.includes("docs") && pkg.files.includes("lib") && pkg.files.includes("skills"));
   const preview = read("PREVIEW.md");
+  const current = preview.slice(0, preview.indexOf("## 历史：0.4.0-preview.3"));
   assert.ok(preview.split(/\r?\n/)[0].includes("0.5.0"));
-  assert.ok(preview.includes("尚未发布 npm"), "0.5.0 is described as not yet published");
+  assert.ok(preview.includes("已发布于 npm beta"), "0.5.0 is described as published to npm beta");
+  assert.ok(preview.includes("npm latest 仍为 0.3.0"), "npm latest stays 0.3.0");
+  assert.ok(!preview.includes("npm 最新已发布 0.5.0") && !preview.includes("npm latest 0.5.0") && !preview.includes("latest 为 0.5.0"), "npm latest is not claimed to be 0.5.0");
   assert.ok(preview.includes("0.4.0-preview.3 从未发布 npm"), "preview.3 is described as never published (history)");
-  assert.ok(!preview.includes("0.5.0 已发布") && !preview.includes("本 preview（0.5.0）已发布"), "0.5.0 must not be described as already published");
+  assert.ok(!current.includes("尚未发布") && !current.includes("待发布"), "0.5.0 current section must not keep unpublished/pending wording");
 });
 
-test("README current version note points to 0.5.0 unpublished (npm latest 0.3.0, beta latest published preview.2 is old behavior); preview.3 P2/sidebar lines remain as history", () => {
+test("README current version note points to 0.5.0 published on npm beta (npm latest 0.3.0; old beta preview.2 is history); preview.3 P2/sidebar lines remain as history", () => {
   const readme = read("README.md");
   const lines = readme.split(/\r?\n/);
   const top = lines.find(l => l.startsWith("> **版本区分**"));
   assert.ok(top, "README version note present");
-  for (const k of ["0.5.0", "尚未发布 npm", "0.3.0", "已发布 0.4.0-preview.2 仍为旧行为", "beta", "P2 免费 PRW", "生产 client.js UI", "待发布"]) assert.ok(top.includes(k), "README version note: " + k);
+  for (const k of ["0.5.0", "已发布于 npm beta", "0.3.0", "旧 beta 0.4.0-preview.2", "已发布 0.4.0-preview.2 仍为旧行为", "beta", "P2 免费 PRW", "生产 client.js UI"]) assert.ok(top.includes(k), "README version note: " + k);
+  assert.ok(!top.includes("尚未发布") && !top.includes("待发布"), "README top no longer says unpublished/pending");
+  assert.ok(!top.includes("npm 最新已发布 0.5.0") && !top.includes("latest 仍为 0.5.0"), "README top does not claim npm latest is 0.5.0");
   assert.ok(!top.includes("生产 UI 待") && !top.includes("待用户看 demo"));
   assert.ok(lines.some(l => l.startsWith("## 0.5.0 更新摘要")), "README 0.5.0 update summary present");
   const fix = lines.find(l => l.startsWith("> **P2 更正"));
@@ -49,23 +55,24 @@ test("README current version note points to 0.5.0 unpublished (npm latest 0.3.0,
   assert.ok(readme.includes("上下文耗尽自动搬家") && readme.includes("日常模式自动推进") && readme.includes("progress-table"), "README names the three unimplemented items as boundaries");
 });
 
-test("PREVIEW current section: 0.5.0 unpublished summary + boundaries; preview.3 never-published history and published preview.2 history preserved in their own sections", () => {
+test("PREVIEW current section: 0.5.0 npm beta release summary + boundaries; preview.3 never-published history and published preview.2 history preserved in their own sections", () => {
   const preview = read("PREVIEW.md");
   const splitAt = preview.indexOf("## 历史：0.4.0-preview.3");
   assert.ok(splitAt > 0, "history section for preview.3 exists");
   const current = preview.slice(0, splitAt), history = preview.slice(splitAt);
   noOld(current, "PREVIEW current");
-  for (const k of ["0.5.0", "尚未发布 npm", "展示兼容", "付费兜底（可能收费）", "FREE_SILENT", "300s", "Lead 不写/不保证免费", "静默转收费", "不宣称全员免费/永久免费", "2026-12-28.2", "442b10e3", "MITNC-1.1"]) assert.ok(current.includes(k), "PREVIEW current: " + k);
+  for (const k of ["0.5.0", "已发布于 npm beta", "npm latest 仍为 0.3.0", "2026-12-30", "展示兼容", "付费兜底（可能收费）", "FREE_SILENT", "300s", "Lead 不写/不保证免费", "静默转收费", "不宣称全员免费/永久免费", "2026-12-28.2", "442b10e3", "MITNC-1.1"]) assert.ok(current.includes(k), "PREVIEW current: " + k);
+  assert.ok(!current.includes("尚未发布") && !current.includes("待发布"), "PREVIEW current must not keep unpublished/pending wording");
+  assert.ok(!current.includes("npm 最新已发布 0.5.0") && !current.includes("latest 为 0.5.0"), "PREVIEW does not claim npm latest is 0.5.0");
   for (const k of ["已发布 beta", "0.4.0-preview.2", "free_detector_unavailable", "旧行为", "0.4.0-preview.3 从未发布 npm"]) assert.ok(history.includes(k), "PREVIEW history: " + k);
   assert.ok(preview.includes("留言板底部 QQ 用户群社区卡片"), "community card stays documented");
-  assert.ok(!preview.includes("0.5.0 已发布"));
 });
 
-test("CHANGELOG: top section is 0.5.0 (unpublished, target beta) with committed capabilities; headings unique; preview.3 is one history heading; preview.2/preview.1 history untouched", () => {
+test("CHANGELOG: top section is 0.5.0 (published to npm beta, 2026-12-30) with committed capabilities; headings unique; preview.3 is one history heading; preview.2/preview.1 history untouched", () => {
   const cl = read("CHANGELOG.md");
   const heads = cl.split(/\r?\n/).filter(l => l.startsWith("## "));
   assert.equal(new Set(heads).size, heads.length, "duplicate CHANGELOG headings");
-  assert.equal(heads[0], "## 0.5.0 — 2026-12-30（未发布，目标 beta）");
+  assert.equal(heads[0], "## 0.5.0 — 2026-12-30（已发布 npm beta）");
   assert.equal(heads.filter(h => h.includes("0.4.0-preview.2")).length, 1);
   assert.ok(heads.includes("## 0.4.0-preview.2 — preview (beta, 2026-12-28)"), "published preview.2 history heading preserved");
   assert.equal(heads.filter(h => h.includes("0.4.0-preview.3")).length, 1, "preview.3 is documented as one historical heading");
@@ -73,7 +80,9 @@ test("CHANGELOG: top section is 0.5.0 (unpublished, target beta) with committed 
   const splitAt = cl.indexOf("## 0.4.0-preview.3");
   const current = cl.slice(0, splitAt), history = cl.slice(splitAt);
   noOld(current, "CHANGELOG current");
-  for (const k of ["0.5.0", "尚未发布 npm", "0.4.0-preview.2", "MITNC-1.1", "圆桌规划与成本席", "成本席最小可实现动作审查", "paid-fallback", "付费兜底（可能收费）", "JSON 宽容读取", "展示兼容", "BOM", "动态扫描", "allowedModels", "侧边栏生产 UI 增量", "中文可读化", "React #31", "未实现", "文档同步状态"]) assert.ok(current.includes(k), "CHANGELOG current: " + k);
+  for (const k of ["0.5.0", "发布到 npm beta", "npm latest 仍为 0.3.0", "0.3.0", "0.4.0-preview.2", "不再 npm 发布", "MITNC-1.1", "圆桌规划与成本席", "成本席最小可实现动作审查", "paid-fallback", "付费兜底（可能收费）", "JSON 宽容读取", "展示兼容", "BOM", "动态扫描", "allowedModels", "侧边栏生产 UI 增量", "中文可读化", "React #31", "未实现", "文档同步状态"]) assert.ok(current.includes(k), "CHANGELOG current: " + k);
+  assert.ok(!current.includes("尚未发布") && !current.includes("待发布"), "CHANGELOG current must not keep unpublished/pending wording");
+  assert.ok(!current.includes("npm 最新已发布 0.5.0") && !current.includes("latest 0.5.0"), "CHANGELOG does not claim npm latest is 0.5.0");
   assert.ok(history.includes("free auto-detection / 300s fast check / auto assignment / route observation still not shipped"), "preview.2 old boundary text stays as history");
   assert.ok(history.includes("历史预览快照") && history.includes("从未发布 npm"), "preview.3 heading is historical and never-published");
   assert.ok(cl.includes("QQ 用户群") && cl.includes("799310080") && cl.includes("TERMS_VERSION"));
