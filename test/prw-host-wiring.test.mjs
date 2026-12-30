@@ -37,8 +37,9 @@ test("host mount keeps auto-resume and sidebar injection, and registers exactly 
   // v2: agent/error = auto-resume + feedback observer; agent/disposed = auto-resume + auto-advance;
   // agent/created = auto-advance + intake gate + workspace observer + role runtime.
   assert.equal(h.listeners.get("agent/error")?.length, 2, "timeout auto-resume listener preserved (+ error observer)");
-  assert.equal(h.listeners.get("agent/disposed")?.length, 2);
-  assert.equal(h.listeners.get("agent/created")?.length, 4, "role runtime listener installed alongside v2 observers");
+  assert.equal(h.listeners.get("agent/disposed")?.length, 3, "P2 route observer adds one disposed listener");
+  assert.equal(h.listeners.get("agent/created")?.length, 5, "P2 route observer adds one created listener alongside v2 observers");
+  assert.equal(h.listeners.get("agent/pre-step")?.length, 1, "P2 route observer observes pre-step selections");
   assert.equal(h.injects.length, 1);
   assert.deepEqual(h.injects[0].deps, ["webServer"]);
   assert.equal(typeof h.injects[0].cb, "function", "existing HTTP route registration callback still mounted");

@@ -68,9 +68,9 @@
 
   <main id="board" contenteditable="false" spellcheck="false">
     <div class="flow">
-      <div class="step blue"><b><span class="num">1</span>圆桌线 · 定方向</b><div class="small">Lead 主持；蓝方出方向/可行方案，红方提有证据的新异议；循环到没有新成立异议。</div></div>
+       <div class="step blue"><b><span class="num">1</span>圆桌线 · 定方向</b><div class="small">Lead 主持；方案席出方向/可行方案，安全/成本/用户视角提要求与改进，质疑席提有证据的新异议，任务划分席给任务树；循环到没有新成立异议。</div></div>
       <div class="arrow">→</div>
-      <div class="step"><b><span class="num">2</span>冻结</b><div class="small"><code>PLAN-FROZEN.md</code> + 任务树 <code>TASK-SPLIT</code>；蓝红/任务划分席解散。</div></div>
+       <div class="step"><b><span class="num">2</span>冻结</b><div class="small"><code>PLAN-FROZEN.md</code> + 任务树 <code>TASK-SPLIT</code>；圆桌各席视角解散。</div></div>
       <div class="arrow">→</div>
       <div class="step purple"><b><span class="num">3</span>PRW 线 · 执行</b><div class="small">Lead 顶层负责；PM 方案+代码；Review 两门都 PASS 才让 WH 执行。</div></div>
       <div class="arrow">→</div>
@@ -84,8 +84,11 @@
         <div class="branch plan">
           <h3>① 规划｜圆桌线（临时）</h3>
           <ul>
-            <li><span class="k">蓝方</span>：只谈方向和可行性、证据、边界、备选路线</li>
-            <li><span class="k">红方</span>：只提新异议；没证据/“我觉得”不算</li>
+             <li><span class="k">方案席</span>：只谈方向和可行性、证据、边界、备选路线（逐条回应修订）</li>
+             <li><span class="k">安全 / 用户视角 / 质疑席 / 任务划分席</span>：按本席视角提要求与改进，不替其他席位权衡</li>
+<li><span class="k">成本（压轴）</span>：其他席位发言后逐项审查，要求不可再精简证据</li>
+             <li><span class="k">自定义席</span>：名称 + 角度 + 可选提示词（增删下一轮生效）</li>
+             <li><span class="k">质疑席</span>：只提新异议；没证据/“我觉得”不算</li>
             <li><span class="k">任务划分席</span>：任务树，并行优先，串行/脉动要写原因</li>
             <li>出口：<code>PLAN-FROZEN.md</code> → 临时角色解散</li>
           </ul>
@@ -118,7 +121,7 @@
             <li><span class="k">看进度</span>：标题栏「PRW 进度」→ 右侧栏，每 5 秒刷新</li>
             <li><span class="k">记下来</span>：项目日志 <code>PROJECT-LOG.jsonl</code>、自定义 Review 规则</li>
             <li><span class="k">选模型</span>：免费 + ≥100B + 工具可用 → smoke/试测 → 五维评分</li>
-            <li><span class="k">开关</span>：勾选=免费优先；不勾=默认模型；实际不是免费 PRW 时关掉</li>
+            <li><span class="k">开关（P2，0.4.0-preview.3 已实现，未发布 npm；生产 UI 已同步；已发布 0.4.0-preview.2 仍为旧行为）</span>：true=本次运行启用免费策略（可能混合/降级，不等于全员免费）；false=默认/手动；Lead 不保证免费</li>
             <li><span class="k">反馈</span>：本机生成脱敏反馈包 → 复制或打开 GitHub Issue（不自动提交）</li>
           </ul>
         </div>

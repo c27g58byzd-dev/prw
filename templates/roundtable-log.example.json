@@ -1,0 +1,63 @@
+{
+  "schemaVersion": 1,
+  "current": {
+    "round": 2,
+    "status": "open",
+    "seats": ["proposal", "safety", "user", "challenge", "split", "custom-1a2b3c4d", "cost"],
+    "records": [
+      {
+        "seatId": "proposal",
+        "kind": "proposal",
+        "summary": "方案 v1 摘要（起草方向/可行性/前提/备选路线）",
+        "evidence": "roundtable/proposal-v1.md",
+        "at": "2026-12-29T13:05:00+08:00"
+      },
+      {
+        "seatId": "challenge",
+        "kind": "objection",
+        "summary": "异议 1：某前提缺少证据（编号、证据、影响、建议）",
+        "evidence": "文件:行",
+        "at": "2026-12-29T13:10:00+08:00"
+      },
+      {
+        "seatId": "proposal",
+        "kind": "response",
+        "summary": "回应异议 1：补充证据并修订方案",
+        "evidence": "roundtable/proposal-v2.md",
+        "at": "2026-12-29T13:15:00+08:00"
+      },
+      {
+        "seatId": "cost",
+        "kind": "cost_question",
+        "summary": "成本审查第 1 项：提议 A 的字段 X 可否缩小或复用现有组件？",
+        "evidence": "roundtable/cost-q1.md",
+        "at": "2026-12-29T13:45:00+08:00"
+      },
+      {
+        "seatId": "proposal",
+        "kind": "cost_response",
+        "summary": "回应成本审查第 1 项：字段 X 不可再精简，删去会破坏验收目标 Y",
+        "evidence": "roundtable/minimal-evidence-1.md",
+        "at": "2026-12-29T13:50:00+08:00"
+      },
+      {
+        "seatId": "proposal",
+        "kind": "minimal_evidence",
+        "summary": "不可再精简证据：提议 A 的每项都不可删，删去会破坏目标/验收 Y",
+        "evidence": "roundtable/minimal-evidence-A.md",
+        "at": "2026-12-29T14:00:00+08:00"
+      }
+    ]
+  },
+  "frozenRounds": [
+    {
+      "round": 1,
+      "frozenAt": "2026-12-29T13:30:00+08:00",
+      "planFile": "PLAN-FROZEN.md",
+      "participants": ["proposal", "safety", "user", "challenge", "split", "cost"],
+      "noNewObjections": true,
+      "costQuestionsClosed": true,
+      "minimalEvidenceComplete": true
+    }
+  ]
+}

@@ -14,6 +14,8 @@ import { ROLE_TABLE } from "./lib/prw-role-table.mjs";
 import { installRoleRuntime, roleOfAgent } from "./lib/prw-role-runtime.mjs";
 import { installRoleToolkit } from "./lib/prw-delegate-tool.mjs";
 import { getSharedModelSelection, allowedRoutesFromCtx, isRouteAllowed, normalizeRoute, resolveLiveRoot, modelsView, MODEL_ROLES } from "./lib/prw-model-selection.mjs";
+import { createFreePrwController, getSharedFreePrw, setSharedFreePrw, FREE_ROLES } from "./lib/prw-free-prw.mjs";
+import { installRouteObserver } from "./lib/prw-route-observer.mjs";
 import { readLog } from "./lib/prw-progress.mjs";
 import { resolveEvidence } from "./lib/prw-evidence.mjs";
 import { BoardStore } from "./lib/prw-board.mjs";
@@ -26,6 +28,10 @@ import {
 } from "./lib/prw-auto-advance.mjs";
 import { installIntakeGate } from "./lib/prw-intake-gate.mjs";
 import { validateFeedbackInput } from "./lib/prw-feedback.mjs";
+import { safeTaskId as safeRoundtableTaskId } from "./lib/prw-progress-api.mjs";
+import { readSeatsConfig, applySeatAction, writeSeatsConfigAtomic, seatsView } from "./lib/prw-roundtable-seats.mjs";
+import { readJsonFileCompat } from "./lib/prw-json-compat.mjs";
+import { createPaidFallbackStore } from "./lib/prw-paid-fallback.mjs";
 
 export const name = "dsh-prw";
 // Needed by the preset-scope half (ctx.tools.register, ctx.subagents.startActivation). The host half
@@ -35,13 +41,14 @@ export { installRoleRuntime };
 
 const ROLE_PRESET_TOOLKIT = "preset-toolkit";
 const FAILED_STAGE = /^(failed|error|aborted)$/i;
+const FREE_ROLE_NAMES = Object.freeze({ pm: "PM", review: "Review", wh: "WH" });
 
 function createPrwIdentityStore() {
   return createRoleIdentityStore({ file: defaultRoleIdentityFile(), validRoles: new Set([...ROLE_TABLE.keys()].filter((id) => id !== "lead")) });
 }
 
 function readPackageVersion(file) {
-  try { return JSON.parse(fs.readFileSync(file, "utf8")).version ?? null; } catch { return null; }
+  try { const r = readJsonFileCompat(file); return r.ok && r.value && typeof r.value.version === "string" ? r.value.version : null; } catch { return null; }
 }
 const PLUGIN_VERSION = readPackageVersion(new URL("./package.json", import.meta.url));
 const DSH_VERSION = process.env.DSH_INSTALL_DIR ? readPackageVersion(path.join(process.env.DSH_INSTALL_DIR, "package.json")) : null;
@@ -79,7 +86,10 @@ export function apply(ctx, config = {}) {
   // It only registers the inherited `prw_delegate` tool for every Agent of that preset revision.
   if (config?.role === ROLE_PRESET_TOOLKIT) {
     try {
-      const toolkit = installRoleToolkit(ctx, { store: createPrwIdentityStore(), roleOf: roleOfAgent, logger: ctx.logger, modelSelection: getSharedModelSelection() });
+      // Resolve the shared controller dynamically: the Host half installs the real one; isolated QA may swap it before mount.
+      const sharedFree = { resolveDispatch: (K, role) => getSharedFreePrw().resolveDispatch(K, role), noteSpawn: (K, info) => getSharedFreePrw().noteSpawn?.(K, info) };
+      const sharedModelSelection = { get: (K) => getSharedModelSelection().get(K) };
+      const toolkit = installRoleToolkit(ctx, { store: createPrwIdentityStore(), roleOf: roleOfAgent, logger: ctx.logger, modelSelection: sharedModelSelection, freePrw: sharedFree });
       ctx.effect?.(() => () => { try { toolkit.dispose(); } catch { /* ignore */ } });
     } catch (error) {
       try { ctx.logger?.warn?.(`[prw-role] preset toolkit failed: ${error?.message ?? error}`); } catch { /* ignore */ }
@@ -90,6 +100,8 @@ export function apply(ctx, config = {}) {
 
   const prwHome = config?.prwHome ? String(config.prwHome) : defaultPrwHome();
   const consentOk = () => { try { return consentIsAccepted(prwHome); } catch { return false; } };
+  // QA/test seam only (production never sets it): resolve a child's PRW role for the free-route failure observer.
+  const freeRoleOfAgent = typeof config?.roleOfAgentOverride === "function" ? config.roleOfAgentOverride : roleOfAgent;
   const ENV_INFO = {
     pluginVersion: PLUGIN_VERSION, dshVersion: DSH_VERSION, node: process.versions.node, electron: process.versions.electron ?? null,
     platform: process.platform, arch: process.arch, profile: process.env.DSH_PROFILE ?? null,
@@ -131,6 +143,30 @@ export function apply(ctx, config = {}) {
       if (!consentOk()) return;
       const cls = classifyAgentError(payload?.error);
       if (cls.errorClass === "aborted") return;
+      // Paid-fallback trigger (merged into this existing listener; listener count stays unchanged):
+      // a verified FREE route for a PRW child role failed (429/timeout/403/server/network, non-tool error).
+      try {
+        if (freePrw && cls.errorClass !== "aborted") {
+          const modelRole = FREE_ROLE_NAMES[freeRoleOfAgent(agent)] || null;
+          let rootAgent = null;
+          try { rootAgent = ctx.subagents?.rootOf?.(agent) ?? ctx.get?.("subagents")?.rootOf?.(agent) ?? null; } catch { rootAgent = null; }
+          const rootId = rootAgent && typeof rootAgent.id === "string" ? rootAgent.id : null;
+          if (rootId && modelRole) {
+            let child = null;
+            try { child = (freeObserver.snapshot(rootId).children?.[modelRole] ?? []).find(c => c && c.agentId === agent.id) ?? null; } catch { child = null; }
+            let route = null;
+            let source = null;
+            const assigned = child?.assigned;
+            if (assigned && typeof assigned.provider === "string" && typeof assigned.model === "string" && assigned.provider && assigned.model) {
+              route = { provider: assigned.provider, model: assigned.model };
+              if (typeof assigned.source === "string") source = assigned.source;
+            }
+            else if (child?.route && typeof child.route.provider === "string" && typeof child.route.model === "string" && child.route.provider && child.route.model) route = { provider: child.route.provider, model: child.route.model };
+            else { try { const cur = agent?.model?.current?.(); if (cur && typeof cur.provider === "string" && typeof cur.model === "string" && cur.provider && cur.model) route = { provider: cur.provider, model: cur.model }; } catch { /* ignore */ } }
+            freePrw.onChildFailure?.({ rootId, role: modelRole, route, source, childId: agent.id, errorClass: cls.errorClass, httpStatus: cls.httpStatus, toolError: cls.toolError });
+          }
+        }
+      } catch { /* free failure observer must never break the agent loop */ }
       const ws = workspaceOfAgent(agent);
       if (ws) seenWorkspaces.add(ws);
       const sid = agent?.session?.header?.id || agent?.id;
@@ -161,7 +197,10 @@ export function apply(ctx, config = {}) {
         if (!ent.isDirectory() || !safeTaskId(ent.name)) continue;
         const dir = path.join(ws, ".dsh", "tasks", ent.name);
         try {
-          const status = JSON.parse(fs.readFileSync(path.join(dir, "status.json"), "utf8"));
+          const r = readJsonFileCompat(path.join(dir, "status.json"));
+          if (!r.ok) continue;
+          const status = r.value;
+          if (!status || typeof status !== "object" || Array.isArray(status)) continue;
           if (typeof status.watchSessionId !== "string" || !status.watchSessionId) continue;
           const failed = status.failed === true || FAILED_STAGE.test(String(status.stage ?? ""));
           if (!failed) continue;
@@ -188,11 +227,85 @@ export function apply(ctx, config = {}) {
     faults: Array.isArray(config?.roleFaults) ? config.roleFaults : [],
     logger: ctx.logger,
   });
+  // ---- P2 free PRW controller + real route observer (zero network/timers until the user enables free PRW) ----
+  let freePrw = null;
+  let hostCtxRef = null;
+  const freeObserver = installRouteObserver(ctx, {
+    roleOf: roleOfAgent,
+    onObservation: (info, prev) => { try { freePrw?.onObserved?.(info, prev); } catch { /* ignore */ } },
+    onDisposed: (info) => { try { freePrw?.onChildDisposed?.(info); } catch { /* ignore */ } },
+    logger: ctx.logger,
+  });
+  // Read-only Lead route resolver used by the paid-fallback first snapshot (observer first, then model.current()).
+  const rootAgentOf = (rootId) => { try { return (hostCtxRef ?? ctx).get?.("agents")?.get?.(rootId) ?? ctx.get?.("agents")?.get?.(rootId) ?? null; } catch { return null; } };
+  const leadRouteForRoot = (rootId, rootAgent = null) => {
+    let o = null;
+    try { o = freeObserver.leadRoute(rootId); } catch { o = null; }
+    if (o?.route && typeof o.route.provider === "string" && typeof o.route.model === "string" && o.route.provider && o.route.model) return o;
+    try {
+      const cur = (rootAgent ?? rootAgentOf(rootId))?.model?.current?.();
+      if (cur && typeof cur.provider === "string" && typeof cur.model === "string" && cur.provider && cur.model) return { route: { provider: cur.provider, model: cur.model }, at: null, source: "model.current" };
+    } catch { /* ignore */ }
+    return o && typeof o === "object" ? o : { route: null, at: null, source: null };
+  };
+  // Paid fallback is bound to the resolved PRW home (config.prwHome ?? defaultPrwHome), never a dangling module default.
+  const paidFallbackFile = config?.paidFallbackFile ? String(config.paidFallbackFile) : path.join(prwHome, "paid-fallback.json");
+  const paidFallback = createPaidFallbackStore({
+    file: paidFallbackFile,
+    now: config?.now,
+    getCurrentRoute: (rootId) => {
+      if (typeof config?.paidFallbackInitialRoute === "function") { try { return config.paidFallbackInitialRoute(rootId); } catch { return null; } }
+      if (config?.paidFallbackInitialRoute && typeof config.paidFallbackInitialRoute === "object") return config.paidFallbackInitialRoute;
+      return leadRouteForRoot(rootId)?.route ?? null;
+    },
+  });
+  const freeAllowedFn = () => {
+    try {
+      const a = allowedRoutesFromCtx(hostCtxRef ?? ctx);
+      if (a.status === "unavailable") return allowedRoutesFromCtx(ctx);
+      return a;
+    } catch { return { status: "unavailable", routes: [] }; }
+  };
+  const rootWorkspaces = new Map();
+  const persistFreeFlag = (rootId, enabled) => {
+    try {
+      const rec = rootWorkspaces.get(rootId);
+      if (rec && rec.workspace && rec.taskId) setFreePrw(rec.workspace, rec.taskId, enabled === true);
+    } catch { /* status mirror only; the in-memory plan is authoritative */ }
+  };
+  freePrw = createFreePrwController({
+    observer: freeObserver, allowedFn: freeAllowedFn,
+    modelSelection: getSharedModelSelection(),
+    paidFallback,
+    fetchImpl: config?.fetchImpl, now: config?.now,
+    setIntervalFn: config?.setIntervalFn, clearIntervalFn: config?.clearIntervalFn,
+    fastIntervalMs: config?.fastWatchIntervalMs, cooldownMs: config?.freeCooldownMs,
+    providerEnv: config?.freeProviderEnv ?? null, providers: config?.providers ?? null,
+    credentials: config?.credentials ?? null, env: config?.env ?? undefined, dshHome: config?.dshHome,
+    snapshotDir: config?.snapshotDir ?? path.join(prwHome, "free-prw", "snapshots"),
+    timeoutMs: config?.detectTimeoutMs, smokeTimeoutMs: config?.smokeTimeoutMs,
+    maxCandidates: config?.maxCandidates, maxVerified: config?.maxVerified, maxProbes: config?.maxProbes,
+    detector: config?.freeDetector,
+    onLog: (rootId, entry) => {
+      try {
+        const ev = entry?.event;
+        if (!["paid_fallback_dispatch", "paid_fallback_enabled", "paid_fallback_failed", "free_route_failed"].includes(ev)) return;
+        const d = entry?.detail ?? {};
+        const clean = (v) => String(v ?? "").replace(/[\u0000-\u001f]/g, " ").slice(0, 120);
+        const tag = String(ev).startsWith("paid_fallback") ? "付费兜底（可能收费）" : "免费路由失败";
+        ctx.logger?.warn?.(`[prw-free] ${tag} event=${clean(ev)} root=${clean(rootId)} role=${clean(d.role)} route=${clean(d.provider)}/${clean(d.model)} code=${clean(d.code ?? d.errorClass ?? "")}`);
+      } catch { /* log sink must never break state changes */ }
+    },
+    onStateChange: (rootId, ev) => { if (ev) persistFreeFlag(rootId, ev.enabled === true); },
+  });
+  setSharedFreePrw(freePrw);
   ctx.effect?.(() => () => {
     try { roleRuntime.dispose(); } catch { /* ignore */ }
     try { autoAdvance.dispose(); } catch { /* ignore */ }
     try { intakeGate.dispose(); } catch { /* ignore */ }
     try { uploader.dispose(); } catch { /* ignore */ }
+    try { freePrw.dispose(); } catch { /* ignore */ }
+    try { freeObserver.dispose(); } catch { /* ignore */ }
     try { taskTimer !== null && (config?.clearIntervalFn ?? clearInterval)(taskTimer); } catch { /* ignore */ }
     for (const off of [errorObserver, workspaceObserver, autoResumeHandle?.dispose]) { try { if (typeof off === "function") off(); } catch { /* ignore */ } }
   });
@@ -204,6 +317,9 @@ export function apply(ctx, config = {}) {
 
   ctx.inject(["webServer"], (hostCtx) => {
     const server = hostCtx.webServer;
+    hostCtxRef = hostCtx;
+    const leadRouteOf = (live) => leadRouteForRoot(live.rootId, live.root ?? null);
+    const freeViews = (live) => ({ free: freePrw.view(live.rootId), lead: leadRouteOf(live) });
     const disposers = [];
     // Legacy compatibility helper (keeps falling back; never used as the security premise for new routes).
     const workspaceDirFor = (sessionId) => {
@@ -258,13 +374,23 @@ export function apply(ctx, config = {}) {
               if (!userError && status >= 500) {
                 try { uploader.submitAuto({ module: "host-route", kind: "host-error", hostErrorName: err instanceof Error ? err.name : "Error" }).catch(() => {}); } catch { /* ignore */ }
                 sendJson(res, 500, { ok: false, error: "internal error" });
-              } else sendJson(res, status, { ok: false, error: message });
+              } else sendJson(res, status, { ok: false, error: message, ...(typeof err?.code === "string" && err.code ? { code: err.code } : {}) });
             }
           },
         }));
       }
       if (skipConsent) def.skipConsent = true;
       def.methods.set(method, fn);
+    };
+    // Deduped, sanitized compatibility warnings (logger outlet; API also returns the same warnings).
+    const compatWarned = new Set();
+    const warnCompat = (where, id, warnings) => {
+      if (!Array.isArray(warnings) || !warnings.length) return;
+      const key = where + "|" + id + "|" + warnings.join("\u0001");
+      if (compatWarned.has(key)) return;
+      if (compatWarned.size > 1000) compatWarned.clear();
+      compatWarned.add(key);
+      try { ctx.logger?.warn?.(`[prw-compat] ${where} ${String(id).slice(0, 120)}: ${warnings.join("；").slice(0, 600)}`); } catch { /* ignore */ }
     };
 
     // ---- consent gate (only routes exempt from the gate) ----
@@ -281,26 +407,73 @@ export function apply(ctx, config = {}) {
     route("/api/prw-progress/tasks", "GET", async (_body, url) => {
       const sessionId = url.searchParams.get("sessionId") ?? "";
       const workspace = workspaceDirFor(sessionId);
-      return { ok: true, workspace, tasks: listTaskProjects(workspace) };
+      const tasks = listTaskProjects(workspace);
+      for (const t of tasks) warnCompat("tasks", t.id, t.warnings);
+      return { ok: true, workspace, tasks };
     });
     route("/api/prw-progress/task", "GET", async (_body, url) => {
       const id = url.searchParams.get("id") ?? "";
       const ws = workspaceDirFor(url.searchParams.get("sessionId") ?? "");
       const p = readTaskProject(ws, id);
+      warnCompat("task", p.id, p.warnings);
       if (p.status.failed === true || FAILED_STAGE.test(String(p.status.stage ?? ""))) {
         uploader.submitAuto({ module: "task", kind: "task-failed" }, { workspaceDir: ws, projectId: id, status: p.status, logs: p.log.slice(-20) }).catch(() => {});
       }
-      return { ok: true, id: p.id, status: p.status, log: p.log.slice(-200), reviewRules: p.reviewRules ?? "", execution: p.execution ?? null, watchdogLog: readWatchdogLog(prwHome, 200).filter(e => e.taskId === id).slice(-50) };
+      return { ok: true, id: p.id, status: p.status, log: p.log.slice(-200), reviewRules: p.reviewRules ?? "", execution: p.execution ?? null, executionView: p.executionView ?? null, warnings: p.warnings ?? [], degraded: p.degraded === true, watchdogLog: readWatchdogLog(prwHome, 200).filter(e => e.taskId === id).slice(-50) };
     });
     route("/api/prw-progress/log", "POST", async (body) => ({
       ok: true, entry: appendTaskLog(workspaceDirFor(String(body.sessionId ?? "")), String(body.id ?? ""), body),
     }));
+    const freeScope = (sessionId) => {
+      const ws = strictWorkspaceFor(sessionId);
+      if (!ws) throw withStatus("invalid or unknown session", 403);
+      const live = resolveLiveRoot(hostCtx, sessionId);
+      if (!live.ok) { const e = withStatus("live PRW root session not found", 403); e.code = "free_prw_scope_unavailable"; throw e; }
+      return { ws, live };
+    };
+    const freeRequireRoot = (sessionId) => {
+      const { ws, live } = freeScope(sessionId);
+      if (live.isChild || live.rootId !== sessionId) { const e = withStatus("only the live PRW root session can change free PRW", 403); e.code = "free_prw_scope_unavailable"; throw e; }
+      return { ws, live };
+    };
+    const persistFlag = (ws, sessionId, id, enabled) => {
+      if (typeof id !== "string" || !safeTaskId(id)) return null;
+      try { return setFreePrw(ws, id, enabled === true); } catch { return null; }
+    };
+    route("/api/prw-progress/free-prw", "GET", async (_body, url) => {
+      const sessionId = url.searchParams.get("sessionId") ?? "";
+      const { live } = freeScope(sessionId);
+      const v = freePrw.view(live.rootId);
+      return { ...v, writable: live.isChild !== true, lead: leadRouteOf(live) };
+    });
     route("/api/prw-progress/free-prw", "POST", async (body) => {
-      if (typeof body.enabled !== "boolean") throw exposed("enabled must be boolean");
-      // P1 preview: free PRW automatic detection / free routing is NOT shipped. Never claim or grant free routes.
-      if (body.enabled === true) return { ok: false, code: "free_detector_unavailable", error: "免费 PRW 自动检测/免费路由未包含在预览版；不会扫描、不调用模型、不宣称免费。请使用默认或手动模型。", freePrw: false };
-      const status = setFreePrw(workspaceDirFor(String(body.sessionId ?? "")), String(body.id ?? ""), false);
-      return { ok: true, freePrw: status.freePrw, status };
+      const sessionId = typeof body.sessionId === "string" ? body.sessionId : "";
+      const { ws, live } = freeRequireRoot(sessionId);
+      // Only documented fields are read; client-supplied scope fields (rootId/projectId/watchSessionId/...) are ignored.
+      const id = typeof body.id === "string" && safeTaskId(body.id) ? body.id : null;
+      const action = typeof body.action === "string" ? body.action : null;
+      if (action === "disable" || body.enabled === false) {
+        const out = freePrw.disable(live.rootId);
+        persistFlag(ws, sessionId, id, false);
+        return { ...out, writable: true, lead: leadRouteOf(live) };
+      }
+      if (action === "cancel") {
+        const out = freePrw.cancel(live.rootId);
+        persistFlag(ws, sessionId, id, false);
+        return { ...out, writable: true, lead: leadRouteOf(live) };
+      }
+      if (action === "revalidate") {
+        const role = typeof body.role === "string" && FREE_ROLES.includes(body.role) ? body.role : null;
+        if (body.role !== undefined && body.role !== null && !role) throw exposed("role must be PM, Review or WH");
+        const out = freePrw.revalidate(live.rootId, { role });
+        return { ...out, writable: true, lead: leadRouteOf(live) };
+      }
+      if (body.enabled !== true) throw exposed("enabled must be boolean, or action disable/cancel/revalidate");
+      rootWorkspaces.set(live.rootId, { workspace: ws, taskId: id });
+      // Never leave a stale/legacy true flag showing while detection is still unverified.
+      persistFlag(ws, sessionId, id, false);
+      const out = freePrw.enable(live.rootId, { taskId: id });
+      return { ...out, writable: true, lead: leadRouteOf(live) };
     });
     route("/api/prw-progress/review-rules", "POST", async (body) => ({
       ok: true, reviewRules: writeReviewRules(workspaceDirFor(String(body.sessionId ?? "")), String(body.id ?? ""), body.rules),
@@ -358,7 +531,7 @@ export function apply(ctx, config = {}) {
       if (!ws) throw withStatus("invalid or unknown session", 403);
       const live = resolveLiveRoot(hostCtx, sessionId);
       if (!live.ok) { const e = withStatus("live PRW root session not found", 403); e.code = "model_scope_unavailable"; throw e; }
-      return modelsView(hostCtx, getSharedModelSelection(), live);
+      return modelsView(hostCtx, getSharedModelSelection(), live, freeViews(live));
     });
     route("/api/prw-progress/models", "POST", async (body) => {
       const sessionId = typeof body.sessionId === "string" ? body.sessionId : "";
@@ -366,6 +539,16 @@ export function apply(ctx, config = {}) {
       if (!ws) throw withStatus("invalid or unknown session", 403);
       const live = resolveLiveRoot(hostCtx, sessionId);
       if (!live.ok || live.isChild || live.rootId !== sessionId) { const e = withStatus("only the live PRW root session can change model pins", 403); e.code = "model_scope_unavailable"; throw e; }
+      // Paid fallback setting (explicit user action only): live root scope + live allowedModels validation + persist.
+      // Never changes PRW role pins, never marks anything verified-free, never writes Lead settings.
+      if (body.action === "set-paid-fallback") {
+        const p = normalizeRoute(body.route);
+        if (!p) { const e = exposed('route must be {provider, model}', "model_route_invalid"); e.statusCode = 400; throw e; }
+        if (!isRouteAllowed(p, allowedRoutesFromCtx(hostCtx))) { const e = exposed("paid fallback route is not in the live allowedModels list", "model_not_allowed"); e.statusCode = 400; throw e; }
+        try { paidFallback.set(p); }
+        catch (err) { const e = exposed(err?.message ?? "paid fallback state could not be saved", err?.code ?? "paid_fallback_write_failed"); e.statusCode = 500; throw e; }
+        return modelsView(hostCtx, getSharedModelSelection(), live, freeViews(live));
+      }
       const role = typeof body.role === "string" ? body.role : "";
       if (!MODEL_ROLES.includes(role)) { const e = exposed("role must be PM, Review or WH", "model_role_invalid"); e.statusCode = 400; throw e; }
       let pin = null;
@@ -376,7 +559,48 @@ export function apply(ctx, config = {}) {
         pin = p;
       }
       getSharedModelSelection().setPin(live.rootId, role, pin);
-      return modelsView(hostCtx, getSharedModelSelection(), live);
+      freePrw.onPinChanged(live.rootId);
+      return modelsView(hostCtx, getSharedModelSelection(), live, freeViews(live));
+    });
+    // ---- roundtable seats (task-scoped): live PRW root writes; child reads read-only; daily/non-PRW/unknown refused ----
+    const seatsScopeError = (message) => { const e = withStatus(message, 403); e.code = "roundtable_seats_scope_unavailable"; return e; };
+    const seatsTaskDir = (ws, id) => {
+      if (!safeRoundtableTaskId(id)) { const e = exposed("task not found", "roundtable_seats_task_unavailable"); e.statusCode = 404; throw e; }
+      const dir = path.join(ws, ".dsh", "tasks", id);
+      let ok = false;
+      try { const r = readJsonFileCompat(path.join(dir, "status.json")); const st = r.ok ? r.value : null; ok = st !== null && typeof st === "object" && !Array.isArray(st); } catch { ok = false; }
+      if (!ok) { const e = exposed("task not found", "roundtable_seats_task_unavailable"); e.statusCode = 404; throw e; }
+      return dir;
+    };
+    const seatsReadScope = (sessionId) => {
+      const ws = strictWorkspaceFor(sessionId);
+      if (!ws) throw seatsScopeError("invalid or unknown session");
+      const live = resolveLiveRoot(hostCtx, sessionId);
+      if (!live.ok) throw seatsScopeError("live PRW root session not found");
+      return { ws, live };
+    };
+    route("/api/prw-progress/roundtable-seats", "GET", async (_body, url) => {
+      const sessionId = url.searchParams.get("sessionId") ?? "";
+      const { ws, live } = seatsReadScope(sessionId);
+      const id = url.searchParams.get("id") ?? "";
+      const taskDir = seatsTaskDir(ws, id);
+      // Only documented query fields are read; client-supplied scope fields (rootId/projectId/watchSessionId/...) are ignored.
+      return seatsView({ taskDir, rootKey: live.rootId, id, writable: live.isChild !== true });
+    });
+    route("/api/prw-progress/roundtable-seats", "POST", async (body) => {
+      const sessionId = typeof body.sessionId === "string" ? body.sessionId : "";
+      const ws = strictWorkspaceFor(sessionId);
+      if (!ws) throw seatsScopeError("invalid or unknown session");
+      const live = resolveLiveRoot(hostCtx, sessionId);
+      if (!live.ok || live.isChild || live.rootId !== sessionId) throw seatsScopeError("only the live PRW root session can change roundtable seats");
+      const id = typeof body.id === "string" ? body.id : "";
+      const taskDir = seatsTaskDir(ws, id);
+      const state = readSeatsConfig(taskDir);
+      if (state.status === "corrupt") { const e = withStatus("席位配置损坏，未写入；请修复或删除 roundtable/seats.json 后重试", 409); e.code = "roundtable_seats_corrupt"; throw e; }
+      // Whitelist rebuild: only documented action fields are read; extra scope fields are ignored.
+      const next = applySeatAction(state.config, { action: body.action, name: body.name, angle: body.angle, prompt: body.prompt, seatId: body.seatId, enabled: body.enabled });
+      writeSeatsConfigAtomic(taskDir, next);
+      return seatsView({ taskDir, rootKey: live.rootId, id, writable: true });
     });
     route("/api/prw-progress/auto-advance", "GET", async (_body, url) => {
       const ws = strictWorkspaceFor(url.searchParams.get("sessionId"));
@@ -432,7 +656,7 @@ export function apply(ctx, config = {}) {
 }
 
 function readLedgerSafe(file) {
-  try { const j = JSON.parse(fs.readFileSync(file, "utf8")); return { retiredCount: Array.isArray(j.retired) ? j.retired.length : 0 }; } catch { return { retiredCount: 0 }; }
+  try { const r = readJsonFileCompat(file); const j = r.ok ? r.value : null; return { retiredCount: j && Array.isArray(j.retired) ? j.retired.length : 0 }; } catch { return { retiredCount: 0 }; }
 }
 
 /** Listen for a terminal request-timeout error and immediately queue a continuation turn.

@@ -3,6 +3,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 export const name = "prw-spike-driver";
 export const inject = ["agents", "agentPresets", "subagents", "tools"];
@@ -191,6 +192,45 @@ export function apply(ctx) {
         try { await presets.select(handle.agent, mountId); } catch (error) { push("preset-select-error", { error: String(error?.message ?? error) }); }
       }
       const root = handle.agent;
+      // QA-only P2 free-PRW setup: swap the shared in-memory controller/store/observer BEFORE any delegation.
+      if (scenario.freeTest && scenario.mode === "run") {
+        try {
+          const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../../../..");
+          const imp = (p) => import(pathToFileURL(path.join(repoRoot, p)).href);
+          const [{ createFreePrwController, setSharedFreePrw }, { installRouteObserver }, { resetSharedModelSelection, getSharedModelSelection }, { roleOfAgent }, { createPaidFallbackStore }] = await Promise.all([
+            imp("lib/prw-free-prw.mjs"), imp("lib/prw-route-observer.mjs"), imp("lib/prw-model-selection.mjs"), imp("lib/prw-role-runtime.mjs"), imp("lib/prw-paid-fallback.mjs"),
+          ]);
+          resetSharedModelSelection();
+          const store = getSharedModelSelection();
+          const ft = scenario.freeTest;
+          for (const [role, pin] of Object.entries(ft.pins ?? {})) store.setPin(root.id, role, pin);
+          const observations = [];
+          const obs = installRouteObserver(ctx, { roleOf: roleOfAgent, onObservation: (i, prev) => observations.push({ agentId: i.agentId, role: i.role, route: i.route, source: i.source, at: i.at, step: i.step ?? null, assigned: i.assigned ?? null, prevRoute: prev?.route ?? null }) });
+          const allowed = { status: "ok", routes: ft.allowed ?? [] };
+          const verified = ft.verified ?? [];
+          // Isolated paid fallback (only when scenario opts in): file lives under this run's isolated DSH_HOME.
+          let paidFallback = null;
+          if (ft.paidFallback) {
+            const isoHome = String(process.env.DSH_HOME ?? "").trim();
+            if (isoHome) paidFallback = createPaidFallbackStore({ file: path.join(isoHome, "prw", "paid-fallback.json"), getCurrentRoute: () => ft.paidFallback });
+          }
+          const detector = ft.blockFull
+            ? { fullDetect: () => new Promise(() => {}), fastCheck: async () => ({ results: {}, candidates: [], anyUnknown: false }), verifyPinnedRoute: async () => ({ ok: false, reason: "blocked_full_test" }) }
+            : {
+                fullDetect: async () => ({ verified, blocked: [], snapshots: {}, durationMs: 1 }),
+                fastCheck: async () => ({ results: {}, candidates: [], anyUnknown: false }),
+                verifyPinnedRoute: async (o) => { const ok = verified.some(v => v.provider === o.provider && v.model === o.model && (v.roles ?? []).includes(o.role)); return { ok, roles: ok ? [o.role] : [], reason: ok ? null : "not_currently_free_eligible" }; },
+              };
+          const ctrl = createFreePrwController({ modelSelection: store, allowedFn: () => allowed, observer: obs, paidFallback, now: () => Date.now(), setIntervalFn: () => ({ unref() {} }), clearIntervalFn: () => {}, detector, snapshotDir: null });
+          if (ft.mode === "free" || ft.mode === "blocked") {
+            ctrl.enable(root.id);
+            if (ft.mode === "free") for (let i = 0; i < 200 && ctrl.view(root.id).state === "DETECTING_FULL"; i++) await sleep(5);
+          }
+          setSharedFreePrw(ctrl);
+          push("free-test-ready", { state: ctrl.view(root.id).state, pins: ft.pins ?? {}, verified, allowed: ft.allowed ?? [] });
+          globalThis.__prwFreeTestEvidence = () => ({ view: ctrl.view(root.id), observer: obs.snapshot(root.id), observations });
+        } catch (error) { push("free-test-error", { error: String(error?.stack ?? error).slice(0, 1500) }); }
+      }
       if (scenario.mode === "cold-child") {
         const targets = Array.isArray(scenario.messages) ? scenario.messages : [{ childId: scenario.childId, text: scenario.message ?? "COLD-MSG" }];
         for (const target of targets) {
@@ -232,7 +272,7 @@ export function apply(ctx) {
       const descendants = await collectDescendants(root.id);
       let disposed = false;
       try { await handle.dispose(); disposed = true; } catch (error) { push("root-dispose-error", { error: String(error?.message ?? error) }); }
-      finish({ ...baseEvidence, sessionId, settled, descendants, liveBeforeDispose, liveAfterDispose: collectLive(), rootTail, disposed, plain, roleState: readRoleState() });
+      finish({ ...baseEvidence, sessionId, settled, descendants, liveBeforeDispose, liveAfterDispose: collectLive(), rootTail, disposed, plain, roleState: readRoleState(), freeTest: (() => { try { return globalThis.__prwFreeTestEvidence?.() ?? null; } catch (error) { return { error: String(error?.message ?? error) }; } })() });
       return;
     }
 

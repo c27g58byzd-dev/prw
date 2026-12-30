@@ -110,7 +110,7 @@ export function makeIsolatedHome(name, { homeRoot, profileName = "spk", extraBun
   return { base, home, profileDir, profileName };
 }
 
-export function mockProviderOverlay({ provider = "spike-mock", baseURL, model = "mock-1", retryPolicy } = {}) {
+export function mockProviderOverlay({ provider = "spike-mock", baseURL, model = "mock-1", models = null, retryPolicy } = {}) {
   const lines = [
     "- insert:",
     "    - id: llm-pi-ai-spike",
@@ -135,14 +135,18 @@ export function mockProviderOverlay({ provider = "spike-mock", baseURL, model = 
     if (retryPolicy.maxRetries !== undefined) lines.push(`          maxRetries: ${retryPolicy.maxRetries}`);
     if (retryPolicy.retryableCodes !== undefined) lines.push(`          retryableCodes: [${retryPolicy.retryableCodes.join(", ")}]`);
   }
+  lines.push("        models:");
+  for (const m of (Array.isArray(models) && models.length ? models : [model])) {
+    lines.push(
+      `          - id: ${m}`,
+      `            name: Spike Mock Model ${m}`,
+      "            contextWindow: 131072",
+      "            maxTokens: 4096",
+      "            input:",
+      "              - text",
+    );
+  }
   lines.push(
-    "        models:",
-    `          - id: ${model}`,
-    "            name: Spike Mock Model",
-    "            contextWindow: 131072",
-    "            maxTokens: 4096",
-    "            input:",
-    "              - text",
     "- id: agent-default-model",
     "  name: '@deepseek-ai/dsh-agent-default-model'",
     "  config:",

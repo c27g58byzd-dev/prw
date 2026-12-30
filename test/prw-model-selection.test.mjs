@@ -1,4 +1,4 @@
-﻿import test from "node:test"; import assert from "node:assert/strict";
+import test from "node:test"; import assert from "node:assert/strict";
 import fs from "node:fs"; import os from "node:os"; import path from "node:path";
 import { createModelSelectionStore, normalizeRoute, allowedRoutesFromCtx, isRouteAllowed, resolveLiveRoot, modelsView } from "../lib/prw-model-selection.mjs";
 import { readAutoAdvanceRuntime, patchAutoAdvanceRuntime, readAutoAdvanceState, writeAutoAdvanceEnabled, taskLastActivityMs, appendWatchdogLog, readWatchdogLog, createAutoAdvanceController } from "../lib/prw-auto-advance.mjs";
@@ -27,7 +27,7 @@ test("allowedRoutes live sampling + modelsView: disabled => only default; allowe
   const ok = { get() { return { allowedRoutes: () => [{ provider: "p", model: "m1" }] }; } };
   const v1 = modelsView(ok, st, { rootId: "K", isChild: false });
   assert.equal(v1.writable, true); assert.equal(v1.roles.PM.state, "manual"); assert.equal(v1.roles.Review.state, "unavailable"); assert.equal(v1.roles.WH.state, "default");
-  assert.equal(v1.lead.readonly, true); assert.equal(v1.lead.route, null); assert.ok(v1.lead.note.includes("暂不可读取")); assert.equal(v1.free.state, "unavailable"); assert.equal(v1.free.enabled, false);
+  assert.equal(v1.lead.readonly, true); assert.equal(v1.lead.route, null); assert.ok(v1.lead.note.includes("暂不可读取")); assert.equal(v1.free.state, "OFF"); assert.equal(v1.free.enabled, false);
   const dis = modelsView(ctx, st, { rootId: "K", isChild: true }); assert.equal(dis.writable, false); assert.equal(dis.roles.PM.state, "unavailable"); assert.equal(dis.allowedStatus, "disabled");
   assert.equal(isRouteAllowed({ provider: "p", model: "m1" }, { status: "disabled", routes: [] }), false);
 });

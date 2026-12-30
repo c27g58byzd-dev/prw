@@ -1,6 +1,23 @@
 # PRW 项目推进自动化插件（dsh-prw）
 
-> **版本区分**：npm 最新已发布 **dsh-prw@0.3.0**。**0.4.0-preview.2** 本轮将作为 **beta 预览**发布（`npm i -g dsh-prw@beta`；npm latest 仍为 0.3.0）：设置页精简、模型选择（仅手动/默认，Lead 只读）、运行记录/静默看门狗（独立 watchdog-log）、产出与检查分组长；留言板底部新增 **QQ 用户群** 卡片（只展示标题「QQ 用户群」与群号 799310080，自愿加入，二维码离线内嵌；不改同意门/自动反馈）；**未包含免费 PRW 自动检测/300s 快检/自动分配/路由观测（P2，UI 标未启用）**。详见 PREVIEW.md。安装：`npm i -g dsh-prw@0.3.0`（已发布稳定预览）或 `npm i -g dsh-prw@beta`（本次 preview 发布后）。
+> **版本区分**（2026-12-30）：**当前仓库 / 本机为 dsh-prw 0.5.0（大版本升级，尚未发布 npm；目标 beta，待发布，由 Lead 另行确认）**。npm 最新**已发布**为 **dsh-prw@0.3.0**（latest）；beta 标签最新**已发布**为 **0.4.0-preview.2**（**已发布 0.4.0-preview.2 仍为旧行为**：免费 PRW 开关禁用/旧文案，历史）。**0.4.0-preview.3 从未发布 npm**，是已并入 0.5.0 的历史预览快照（P2 免费 PRW 后端+生产 client.js UI、圆桌席位首次落地）。**0.5.0 已包含并延续这些能力**，另有 JSON 宽容读取与展示兼容、付费兜底（可能收费）、中文可读化等；**0.5.0 尚未发布**，npm 安装/更新/回退得到的仍是已发布版本。详见 PREVIEW.md、CHANGELOG.md。
+
+## 0.5.0 更新摘要（尚未发布，目标 beta）
+
+0.5.0 汇总 0.4.0-preview.3 之后已提交的插件能力（只列已实现；逐项明细见 CHANGELOG.md「0.5.0」条目）：
+
+- **圆桌规划（Lead 主持）**：默认 6 固定席（方案席/安全/用户视角/质疑席/任务划分席/成本）+ 任务级自定义席（名称+角度+可选提示词，增删停下一轮生效，开轮快照）；各席只从本席视角发言；**成本席最小可实现动作审查**与硬门槛冻结（质疑席无新成立异议 + `costQuestionsClosed=true` + `minimalEvidenceComplete=true`）；侧边栏「圆桌」页签显示真实配置/记录/冻结记录；`GET/POST /api/prw-progress/roundtable-seats`（live PRW 根可写、子会话只读、原子写、损坏 fail-safe）。
+- **JSON 宽容读取与展示兼容**：`lib/prw-json-compat.mjs` 容忍 UTF-8 BOM/CRLF/首尾空白（错误只报行列，不回显原文）；任务/圆桌/付费兜底/共享状态读取器同步兼容；旧 schema/坏字段不丢任务；`lib/prw-display-compat.mjs` 只读归一 status/`blocks`/旧 `execution-plan`，无 plan 不伪造进度；`GET /task` 附 `executionView/warnings/degraded`；双口径百分比（status 与 plan）并列警示、不偷改任务文件。
+- **付费兜底（可能收费）**：设置区可配置单条付费兜底路由（`POST /api/prw-progress/models {action:"set-paid-fallback"}`，仅 live PRW 根 + 实时 allowedModels 校验）；首次真正需要时快照 Lead 当前路由，之后绝不自动改（已有文件含损坏不覆盖，仅显式设置可改）；免费 PRW 开启且手动 pin/已验证免费都不可用时用于新派发；失败停报、不链式换付费、不冒充免费；手动 pin 优先；免费复验通过后新派发回切免费；`GET /models` 返回 `paidFallback`；日志明确“付费兜底（可能收费）”；`GET`/子会话/关闭态不写盘。
+- **侧边栏生产 UI 增量**：项目页兼容视图（按 kind 渲染、诊断折叠、⚠ 标记、双口径警示、100% 核对）；付费兜底设置卡；刷新条（1s ticker 每 5 tick 轮询 + 失败/过期/visibilitychange）；设置页长说明折叠；中文可读化（英文 stage/current/next 给中文提示 + 原文默认折叠 `<details>`，对象型 blockers 不丢，混合中文不误判）；React #31 空白修复（run-record 对象 detail 等动态 child 归一为字符串）。真实桌面 GUI 重载/目视由用户/Lead 确认。
+- **模型目录动态扫描**：免费检测遍历 profile 中**所有已配置 provider**（不再只认固定 4 个）；已知 provider 保留默认端点/配置 baseURL 覆盖；通用 provider 仅显式零价价格字段（两侧严格 0）+ 明确工具证据，缺失/非法 fail-closed；每个已配置 provider 结果均列出；严格价格解析拒绝 bool/空数组/空白；NVIDIA 仍以 Free Endpoint 徽章为证据。本机 profile 的 `allowedModels` 已补入当前默认路由 `vercel-ai-gateway/deepseek/deepseek-v4.1-flash`（配置侧变更，需重载生效）。
+- **许可证**：当前仓库/0.5.0 采用 **MIT + No Capture License (MITNC-1.1)**（源码可用，非 OSI 开源；`package.json` license 为 `SEE LICENSE IN LICENSE`）；已发布旧版本（0.4.0-preview.2 及更早）仍按当时随包的 MIT 许可。
+
+**0.5.0 未实现边界（路线图/待办，不属本版本）**：上下文耗尽自动搬家（跨上下文自动迁移/续跑）**未实现**；日常模式自动推进**未实现**（daily-mode 不运行 PRW 看门狗/自动推进）；`progress-table` 钩子**未实现**（仓库无该钩子）；`execution-plan` 模块属 PM-24 的未跟踪占位文件，未提交、未纳入 0.5.0。
+
+**文档同步状态**：`docs/ARCHITECTURE.md`、`docs/ARCHITECTURE.html`、`docs/ONE-PAGE.md`、`docs/ONE-PAGE.html`、`docs/SIDEBAR-V2.md` 的 0.5.0 当前口径（接口/兼容策略/契约 v2.5）为后续文档同步项，本次未改，仍保留 0.4.0-preview.3 历史描述（preview.3 从未发布，内容已并入 0.5.0）；skills/角色 prompt/cordis/全局规则同样未在本轮同步。
+
+> **历史说明**：下文标注 0.4.0-preview.3 的段落（圆桌席位、P2 更正/口径、侧边栏）是该未发布预览快照当时的历史记录，已被本文件顶部的 0.5.0 口径取代；历史版本记录保留不改写。
 
 
 > 流程名：**PRW**（Project Review Workflow）；执行层审查角色叫 **Review**。npm 包名 `dsh-prw` 与仓库 slug `dsh-prw` 是已发布/已提交市场的稳定技术标识，继续保留以避免安装链接、Issue 和市场收录断掉；面向用户的流程、角色、文档、按钮和 CLI 均用 PRW 命名。
@@ -21,15 +38,15 @@ QQ 群号：**799310080**（自愿加入；手机 QQ 扫码或搜索群号即可
 
 给 DeepSeek Harness 一套固定、可自驱的交付流程：
 
-1. **红蓝规划（不走 PRW）**：蓝方**只就方向和可行性**出方案（实际问题/目标边界/主要路线、关键前提与证据、资源约束、备选路线）；红方**只就方向和可行性**独立提出有证据的新异议；蓝方逐条回应/修订；循环到**红方提不出新的成立异议**，冻结 `PLAN-FROZEN.md`。安全/工程/交付/执行由之后的 PRW 阶段负责。
-2. **PRW 执行**：Lead 把冻结方案转 `task.md` → PM 拆步骤、写方案与代码 → Review 审方案和代码 → WH 通过后执行并反馈 → Lead 最终验收。规划已由红蓝放行，PRW 不再重审方案；执行中事实/方案不可行才带新证据回红蓝更新冻结稿。
+1. **圆桌规划（不走 PRW）**：Lead 主持（兼任，不占席、不替代方案席起草、不负责挑错）；默认 6 固定席=**方案席**（只就方向和可行性起草方案，各席只从本席视角充分发言、不替其他席位权衡）、**安全 / 用户视角 / 质疑席 / 任务划分席**（各按本席职责充分提要求与改进；质疑席独立提出有证据的新异议；任务划分席任务树/并行脉动串行），**成本**（压轴，做最小可实现动作审查：其他席位充分发言后逐项审查/提问，要求证据证明提议不可再精简）；还可配置自定义席位（名称+角度+可选提示词，自定义席排在成本席之前，增删下一轮生效）。循环到**质疑席提不出新的成立异议 + 成本席最小可实现动作问题全部闭环 + 所有保留提议有不可再精简证据**，冻结 `PLAN-FROZEN.md`。圆桌不执行；工程实现/安全方案/交付/执行由之后的 PRW 阶段负责。
+2. **PRW 执行**：Lead 把冻结方案转 `task.md` → PM 拆步骤、写方案与代码 → Review 审方案和代码 → WH 通过后执行并反馈 → Lead 最终验收。规划已由圆桌放行，PRW 不再重审方案；执行中事实/方案不可行才带新证据回圆桌更新冻结稿。
 3. **Review 守界审查**：以 `PLAN-FROZEN.md` 为唯一方向，先审实施计划是否越界/偷换路线/放宽验收，再审代码/产物是否按过审计划落地；输出 `PASS / FAIL / BLOCKED` + 证据 + 沿用原五维评分（方向30/可行30/工程15/风险成本10/交付15；L2≥85、L3≥90，方向或可行<75退回）；不重审方向与可行性。
 4. **自驱 + 防卡**：授权范围内不问用户；默认 **300 秒**看门狗（只查空转/停转/漂移，异常直报 Lead，正常静默）；无人值守写 `RUNBOOK.md` 并自动续跑；阻塞先自查同工作区（包括其他会话留下的成功证据）；只有外部登录/2FA、付费/额度、凭据交接、对外发布、越权/不可逆、改目标等硬停才找用户。
 5. **搬家文档**：跨会话、上下文快满、交接/换机时必须有 `HANDOFF.md`（目标/边界/验收、完成与未完成、下一步唯一动作、现场路径、坑、子代理/schedule 状态、**凭据与登录方式**）。凭据只写账号、登录方法、存放位置、有效性、2FA 本人动作和换机重登；**绝不写密码、token、cookie、私钥或恢复码的实际值**。
 
-> **预览版更正（2026-12-28，覆盖本文旧描述）**：0.4.0-preview.2 未交付免费自动检测/300s 快检/自动免费分配/路由观测；默认/关闭零扫描，`/free-prw enabled:true` 明确拒绝且不写 status；不授予 verified、不宣称免费。旧“每次免费派发前重扫/每次调用前扫描”不再适用（详见 PREVIEW.md、skills/multiagent-pipeline §7/§14）。
+> **P2 更正（2026-12-29，覆盖本文旧免费描述）**：仓库 0.4.0-preview.3 已实现免费 PRW P2 后端/API/检测/路由观测/规则文本与**生产 client.js UI（已同步用户确认的 demo rev.13，未发布 npm；已发布 0.4.0-preview.2 仍为旧行为）**：开启时一次完整检测；FREE_SILENT 零扫描零定时；仅 DEGRADED 每 300s 快检（candidate/negative/unknown，不授 verified、不替换手动 pin）；默认/关闭零扫描；手动优先、Lead 不计触发/不保证免费；自动角色无有效已验证路由时阻止新派发、不付费兜底；FREE_SILENT 下 provider 静默转收费是固有限制。详见 PREVIEW.md、skills/multiagent-pipeline §7/§14。
 
-> **预览版更正**：看门狗不扫描/不监测免费模型列表（仅插件自有的绑定任务 300 秒巡检 + 超时内部拉起）；免费自动检测/分配未交付（见 PREVIEW.md）。
+> **P2 口径**：自动推进看门狗不扫描/不监测免费模型列表（仅插件自有绑定任务 300 秒巡检 + 超时内部拉起）；免费降级快检是免费 PRW 自己的独立策略定时器（仅 DEGRADED、每 300s、与自动推进开关无关），默认/关闭零扫描。
 > **圆桌新增：任务划分席（Task-Split）**：提出**任务树**和每层执行形态（并行/脉动/串行）；**优先并行、尽量多进程**，串行/脉动必须写原因。大任务可并行，每个大任务内部还可继续并行/脉动/串行；叶节点规模不得超过当前免费模型已验证最大规模（有证据/账本，无证据先最小块试）。写范围冲突的并行块不允许。输出 `TASK-SPLIT.md`。
 
 ## 三层架构
@@ -40,13 +57,23 @@ QQ 群号：**799310080**（自愿加入；手机 QQ 扫码或搜索群号即可
 - **顶层 Lead**：确定目标、顶层规划、全过程防漂移/监控、最终验收。
 - **执行层**：PM（任务拆解、防漂移、做方案 & 代码）；Review（方案 & 代码审查）；WH（Review 通过后执行并反馈）。
 - **监控层（300 秒看门狗）**：检查是否空转、停转、漂移；有异常直接向 Lead 汇报，无异常静默。
-- **两条临时线，用完就弃**：圆桌线由 Lead 主持，产出 PLAN-FROZEN.md 后蓝红立即解散；PRW 线只用冻结案启动，交付/放弃后解散；两线不共用角色/上下文。
+- **两条临时线，用完就弃**：圆桌线由 Lead 主持，产出 PLAN-FROZEN.md 后圆桌各席视角立即解散；PRW 线只用冻结案启动，交付/放弃后解散；两线不共用角色/上下文。
+
+## 圆桌席位（0.4.0-preview.3，未发布 npm）
+
+- **默认 6 固定席**：方案席（方案提供者）、安全、用户视角、质疑席、任务划分席、**成本**（压轴，做最小可实现动作审查）——全部固定参与，**不可移除/停用/改名/移动**（UI 复选框锁定、无移除按钮；写 API 对默认席的 toggle/remove 一律 400 `roundtable_seat_fixed`）。**主持人由 Lead 兼任并显示**（不是默认席位、不占席、不替代方案席起草、不负责挑错）。
+- **自定义席位**：名称* + 角度/关注点* + 可选提示词（名称≤30 / 角度≤80 / 提示词≤600 字，屏蔽控制字符，重名/保留名拒绝，最多 12 席）；先共用当前模型，只改角度/提示词；可新增/停用（启用）/移除；增删在**下一轮生效**、不打断当前圆桌。API 只支持 `add` / `toggle` / `remove`（无改名/改角度端点）。自定义提示词从属于规则、默认 6 席职责与安全底线，不得替代默认席或授予执行/派发权限。
+- **圆桌页（侧边栏第 2 个页签）**：5 个页签=项目进度 / 圆桌 / 证据池 / 设置 / 留言板；daily-mode 仍隐藏 PRW 入口/面板（不渲染圆桌）。圆桌页显示主持人行、真实席位卡片（名称/角度/职责/状态/提示词摘要）、新增表单与校验、下一轮参与摘要、本轮参与快照、各席真实记录与冻结记录；无记录时显示「尚无圆桌记录（待命）」，不显示任何演示假数据。子会话只读（控件禁用）。
+- **持久化（按任务）**：`<task>/roundtable/seats.json`（自定义席配置，schemaVersion 1 + revision + updatedAt + custom[]；默认 6 席不存文件；原子写：同目录临时文件 + rename；损坏 → fail-safe 回默认 6 席并告警、写动作 409 `roundtable_seats_corrupt` 不覆盖损坏文件）；`<task>/roundtable/ROUNDTABLE.json`（Lead 写：`current{round,status,seats,records[]}` + `frozenRounds[]`；`current.seats` 与 `frozenRounds[].participants` 是**开轮快照**=默认 6 席 id + 当时已启用自定义席 id，整轮固定；`records[].seatId` 必须属于当轮快照；缺默认席→如实告警不补造；损坏→如实提示不可读、不显示进度；不做写 ROUNDTABLE 的 API）。格式见 `skills/prw-decision/SKILL.md` 与 `docs/SIDEBAR-V2.md` v2.4。
+- **Host API**：`GET /api/prw-progress/roundtable-seats?sessionId=&id=`（live PRW 根或子会话可读，子会话 `writable:false`；daily/非 PRW/未知 403 `roundtable_seats_scope_unavailable`；未知任务 404 `roundtable_seats_task_unavailable`）；`POST /api/prw-progress/roundtable-seats {sessionId,id,action:"add"|"toggle"|"remove",...}`（仅 live PRW 根可写：`resolveLiveRoot` 且 `!isChild && rootId===sessionId`；只读白名单字段，额外 scope 字段忽略；同意门未过 403 `consent_required`）。错误码：`roundtable_seat_invalid`(400)、`roundtable_seat_action_invalid`(400)、`roundtable_seat_fixed`(400)、`roundtable_seat_name_taken`(409)、`roundtable_seats_limit`(409)、`roundtable_seat_not_found`(404)、`roundtable_seats_corrupt`(409)。`route()` 的错误序列化做加法修复：`err.code` 存在时 JSON 附加 `code`（既有 `/models`、`/free-prw` 的 coded 4xx 现在也带 code；未挂 code 的错误响应不变）。
+- **圆桌流程与多子代理**：Lead 做圆桌时读任务席位配置并写 `ROUNDTABLE.json`（规则已同步到 `skills/multiagent-pipeline`、`skills/prw-decision`、Lead 角色 prompt、`cordis.patch.yml` persona、README 与全局 AGENTS/skills）；各席是 Lead 组织的席位视角并如实记录，不新增派发工具/后门；若用现有受控能力取独立子代理意见须在记录如实标注。执行角色 PM/Review/WH 不进圆桌默认席位；圆桌不执行。**含自定义席的真实 Lead 圆桌执行（真实模型会话）未端到端验证**；已做的是规则文本/prompt/cordis 断言 + Node 假 React/stateful 测试（demo 本身有 headless Edge CDP 23/23（demo rev.4）；生产 UI 未做 headless CDP，也未在真实桌面 DSH GUI 重载验证，需重载插件后由用户/Lead 确认）。
+- **测试**：`test/prw-roundtable-seats.test.mjs`（unit：6 席固定/校验/增删停/原子写/损坏 fail-safe/快照语义/ROUNDTABLE 读取）、`prw-roundtable-seats-host.test.mjs`（Host API/作用域/同意门/额外字段忽略/快照不被配置改写/route code 加法修复）、`prw-roundtable-ui.test.mjs`（假 React 渲染：固定席锁定、主持 Lead、自定义增删停、真实记录/无假数据/损坏/只读/无旧称呼）、`prw-roundtable-stateful.test.mjs`（hooks + mock fetch：GET/POST 真实 body、客户端校验、服务端 409 不乐观、轮询不冲表单、损坏/只读）、`prw-roundtable-docs.test.mjs`（版本/现行文档/规则/全局/旧术语扫描/ demo 哈希）；旧 `prw-sidebar-v2-{ui,stateful}`、`prw-g1-instructions`、`daily-mode-static` 断言同步 5 页签/新文案。
 
 ## 包含
 
 - **4 个技能（随包交付）**
-  - `multiagent-pipeline` — PRW 主流程：红蓝入口、角色、自驱、看门狗、RUNBOOK/RESUME、搬家文档、L0 安全边界、硬停（仅 PRW）。
-  - `prw-decision` — 红蓝规划方法：蓝方方案→红方有证据异议→蓝方回应，直到红方无新成立异议→冻结 `PLAN-FROZEN.md`；不套 PRW（仅 PRW）。
+  - `multiagent-pipeline` — PRW 主流程：圆桌入口、角色、自驱、看门狗、RUNBOOK/RESUME、搬家文档、L0 安全边界、硬停（仅 PRW）。
+  - `prw-decision` — 圆桌方法：Lead 主持；默认 6 固定席（方案席/安全/用户视角/质疑席/任务划分席/成本，成本压轴做最小可实现动作审查）+ 自定义席；各席只从本席视角充分发言、不替其他席位权衡；质疑席提有证据的新异议；成本席在其他席位发言后逐项审查/提问，要求证据证明提议不可再精简；无新成立异议 + 成本席问题全部闭环 + 所有保留提议有不可再精简证据→冻结 `PLAN-FROZEN.md`；不套 PRW（仅 PRW）。
   - `review` — Review 的方案 & 代码审查：实施计划门 + 代码/产物门（仅 PRW）。
   - `daily-mode` — 日常模式操作指引：查证→最短可行步骤→实际验证→简明报告 + 安全确认（只服务日常模式；daily 的 `tool-skill.excludedSkills` 排除上面三个 PRW 流程技能）。
 - **2 个并列、独立的用户可选 Agent 预设**
@@ -62,10 +89,10 @@ dsh plugin --profile web add dsh-prw
 ```
 
 桌面版在 **Plugins / 插件市场** 安装；也可 `dsh plugin --profile web add dsh-prw@latest` 更新已装版本。安装后**重启 DSH**（或由官方 `plugin_manager` 重载），新建会话在模式选择器里选 **PRW**（`prw-lead`）或 **日常模式**（`daily-mode`）：
-- 选 **PRW**：把任务告诉它 → 它先走红蓝规划 → 红方无新异议冻结 → 再进 PRW 执行（不再有 PM/Review/WH 模式可选）。
+- 选 **PRW**：把任务告诉它 → 它先走圆桌规划 → 质疑席无新异议 + 成本席问题全部闭环 + 所有保留提议有不可再精简证据 → 冻结 PLAN-FROZEN → 再进 PRW 执行（不再有 PM/Review/WH 模式可选）。
 - 选 **日常模式**：直接说单点事务目标 → 它查官方手册/帮助/本地文档 → 用最短可行步骤操作 → 实际验证 → 简明报告。见下节。
 
-> **版本（2026-12-28）**：npm 最新**已发布**为 **dsh-prw@0.3.0**（beta/latest）；**0.4.0-preview.2** 本轮将发布到 npm **beta** 标签（latest 仍为 0.3.0；上一预览 0.4.0-preview.1 已发布到 beta，记录见 CHANGELOG）；旧 dsh-pjw@0.2.0 已 deprecated（Legacy-migrate-to-dsh-prw）。
+> **版本（2026-12-30 更新）**：npm 最新**已发布**为 **dsh-prw@0.3.0**（latest）；beta 标签最新**已发布**为 **0.4.0-preview.2**（旧行为；记录见 CHANGELOG）；当前仓库/本机为 **0.5.0（尚未发布 npm，目标 beta，待发布）**；0.4.0-preview.3 从未发布（未发布历史快照，已并入 0.5.0）；旧 dsh-pjw@0.2.0 已 deprecated（Legacy-migrate-to-dsh-prw）。
 
 ## 日常模式（daily-mode）
 
@@ -73,12 +100,12 @@ dsh plugin --profile web add dsh-prw
 
 - **适用**：安装/卸载/升级、配置、整理/删除文件、日常干活、总结/归纳、写文件、日常文书等单点事务。
 - **它怎么做**：单一直接执行者——先查官方手册/帮助/本地文档/源码或配置（需要 DSH 事实时用 `dsh-doc`；日常操作指引是 `daily-mode` skill）→ 用最短可行步骤完成 → 实际验证（退出码、读回、测试、实际输出）→ 简明报告做了什么、验证结果与未尽事项。
-- **不做什么**：不启用圆桌/红蓝、`PLAN-FROZEN.md`、PRW/PM/Review/WH、Review 门、任务看门狗或 PRW 进度日志；不创建 `task.md`/`STATUS`/PRW 任务产物；不调用 `prw_delegate`；不挂 `prw-role-toolkit`、`prw_delegate`、`tool-subagent-control` 或任何 PRW 角色机制；不挂通用 subagent/workflow 派发工具。保留 DSH 普通 `schedule`/`goal` 工具，但不会把它们变成 PRW 看门狗（日常模式不设/不运行 300 秒巡检）。
+- **不做什么**：不启用圆桌、`PLAN-FROZEN.md`、PRW/PM/Review/WH、Review 门、任务看门狗或 PRW 进度日志；不创建 `task.md`/`STATUS`/PRW 任务产物；不调用 `prw_delegate`；不挂 `prw-role-toolkit`、`prw_delegate`、`tool-subagent-control` 或任何 PRW 角色机制；不挂通用 subagent/workflow 派发工具。保留 DSH 普通 `schedule`/`goal` 工具，但不会把它们变成 PRW 看门狗（日常模式不设/不运行 300 秒巡检）。
 - **PRW 技能隔离（R2）**：日常 preset 的 `tool-skill.excludedSkills` 按名排除 `multiagent-pipeline`、`prw-decision`、`review`（含用户目录/全局同名副本）；真实模型可见 catalog、`skill` 显式加载与 `/name` 用户手势均不注入三件套；保留 `dsh-doc` 等通用官方助手并新增 `daily-mode` 指引。PRW 的 catalog 不新增 `daily-mode`（PRW 的 `excludedSkills` 追加该名，保持改前可见集合一致）。
 - **Host 自动拉起隔离（R1）**：`[PRW 自动拉起]` 超时续跑只服务 `prw-lead`（含其子代理）；`daily-mode` 与其他模式的超时不会收到该提示，PRW 既有自动拉起保持。
 - **进度 UI 隔离（R3）**：日常会话的标题栏不渲染「PRW 进度」按钮；若从右栏手动打开该标签页，只显示中性提示「PRW 进度仅用于 PRW 模式。」，不显示任务日志/Review 规则/免费 PRW 等控件，也不请求 PRW 进度 API。PRW 会话（及未知/无投影会话）保持原按钮/侧栏。
 - **安全确认（最低边界）**：不可逆操作、删除数据、覆盖有内容的文件、批量修改、管理员权限/UAC/2FA、付费/额度、对外发送/发布前，先向用户说明并取得明确确认；2FA/登录/验证码由用户本人完成，不索取/不代填/不绕过；不绕过权限、不泄露凭据。这是 persona/操作指引的**行为边界**，配合 DSH 原生审批/沙箱；**不是本插件强制的安全沙箱，也不声称真实模型 100% 遵从**。安全/权限/隐私/用户确认规则不因日常模式豁免。
-- **全局 AGENTS 豁免**：`~/.dsh/AGENTS.md` 仅对活动模式为 `daily-mode` 的会话豁免本文件/skills 中的强制 PRW/先圆桌红蓝/PLAN-FROZEN/PM/Review/WH/看门狗/Review 门等流程条款；仅豁免流程，不豁免安全/权限/隐私/用户确认；其他模式（含 `prw-lead`）不受影响。`强制 PRW` 条首句有指向该豁免段的例外指针。
+- **全局 AGENTS 豁免**：`~/.dsh/AGENTS.md` 仅对活动模式为 `daily-mode` 的会话豁免本文件/skills 中的强制 PRW/先圆桌/PLAN-FROZEN/PM/Review/WH/看门狗/Review 门等流程条款；仅豁免流程，不豁免安全/权限/隐私/用户确认；其他模式（含 `prw-lead`）不受影响。`强制 PRW` 条首句有指向该豁免段的例外指针。
 - **未实测边界**：隔离 `DSH_HOME` + 本地 mock LLM 的真实 DSH 运行证明 roster/prompt/tools/skill 目录/最小文件往返/超时正负/UI 条件分支；**真实 profile 上的真实模型对话、真实 GUI 视觉与真实模型对安全确认的遵从率没有保证**（能否实测以任务 `WH-REPORT.md`/`verify` 为准；未做即列未验证）。真实 profile 生效需由官方 `plugin_manager` 重载（或重启 DSH）。
 
 ## 边界
@@ -107,7 +134,7 @@ node bin/prw-preflight.mjs task-split templates/task-split.example.json
 重启/重新加载插件后，新建或打开一个会话，点击会话标题栏的 **「PRW 进度」** 按钮，右侧栏会出现进度标签页（每 5 秒自动刷新）：
 
 - 项目下拉框（扫描当前工作区 `.dsh/tasks/*/status.json`）；
-> **预览版更正**：免费 PRW 在 0.4.0-preview.2 **未启用**（开关未勾选/禁用；旧 `status.freePrw:true` 仅显示“旧版标记·未生效”）；不扫描、不分配、不宣称免费；仅“默认”（DSH 原生默认/继承，可能收费）或手动模型可用。
+> **P2 口径（0.4.0-preview.3 已实现后端+生产 UI，未发布 npm；已发布 0.4.0-preview.2 仍为旧行为）**：免费 PRW 开关 `status.freePrw:true` 表示本次运行启用了免费策略（可能是 FREE_SILENT 或 DEGRADED 混合态），不等于全员免费/永久免费；旧 `status.freePrw:true` 无活动 plan 仅显示“旧 status.freePrw 标记·未生效（不产生活动计划，以当前免费状态为准）”；默认可能收费；仅 PM/Review/WH 新派发子代理适用，Lead 不写/不保证免费。生产 UI 显示开关五态+开启失败、逐角色实际/有效路由与来源、重新验证/取消/改选候选（真实 API）、Lead 只读实际路由；已发布 0.4.0-preview.2 的 UI 仍是禁用旧文案（历史）。
 - **自定义 Review 规则**：右侧栏提供输入窗口，保存到任务目录 `REVIEW-RULES.md`；规则只能加严，不可覆盖/放宽 `PLAN-FROZEN.md`、验收判据、官方手册和安全红线。
 - 当前阶段、百分比进度条、当前步骤/下一步、阻塞项；
 - 任务块状态表；
@@ -186,7 +213,9 @@ Host 插件已落代码：监听 `agent/error`，判定 timeout 类错误后等�
 
 ## 许可证
 
-MIT，见 [LICENSE](LICENSE)（版权署名 `James and PRW contributors`）。
+**MIT + No Capture License (MITNC-1.1)**，见 [LICENSE](LICENSE)（版权署名 `James and PRW contributors`）。
+
+说明：MITNC-1.1 主体沿用 MIT 的使用、修改、分发与商用许可，但排除对公共知识设置不对称研究限制/ VIP 门槛的受控集团（详见 LICENSE Section 2）；它是**源码可用（source-available）许可，不是 OSI 批准的开源许可证**。已发布的历史版本（npm `dsh-prw@0.4.0-preview.2` 及更早）仍按当时随包附带的 MIT 许可分发；从本仓库当前版本起的新版本采用 MITNC-1.1。本许可不是法律建议，正式商用/分发前建议咨询专业人士。
 
 ---
 

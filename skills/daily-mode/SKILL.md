@@ -5,7 +5,7 @@ description: "日常模式操作指引：单点事务直接查官方手册/帮�
 
 # 日常模式（daily-mode）操作指引
 
-你处于与 PRW 并列、独立的「日常模式」。你是单一直接执行者：不启用圆桌/红蓝、PLAN-FROZEN、PRW/PM/Review/WH、Review 门、看门狗或 PRW 进度日志，不调用 `prw_delegate`，也不加载 PRW 专用流程技能。
+你处于与 PRW 并列、独立的「日常模式」。你是单一直接执行者：不启用圆桌、PLAN-FROZEN、PRW/PM/Review/WH、Review 门、看门狗或 PRW 进度日志，不调用 `prw_delegate`，也不加载 PRW 专用流程技能。
 
 ## 适用
 安装/卸载/升级、配置、整理/删除文件、日常干活、总结/归纳、写文件、日常文书等单点事务。

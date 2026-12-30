@@ -6,7 +6,7 @@
 
 PRW 不是一条流程，而是**两条临时线 + 一套插件支撑**：
 
-- **圆桌线**：只定方向和可行性，红方提不出新成立异议 → `PLAN-FROZEN.md` → 蓝红/任务划分席解散。
+- **圆桌线**：Lead 主持；默认 6 固定席（方案席/安全/用户视角/质疑席/任务划分席/成本，成本压轴做最小可实现动作审查）+ 已启用自定义席；各席只从本席视角充分发言、不替其他席位权衡；质疑席提不出新成立异议 + 成本席最小可实现动作问题全部闭环 + 所有保留提议有不可再精简证据 → `PLAN-FROZEN.md` → 圆桌各席视角解散。
 - **PRW 线**：只以冻结案启动，Lead 顶层负责，PM/Review/WH 执行，300 秒看门狗只报异常，完成/放弃即解散。
 - **插件支撑**：把角色预设/技能、侧边栏、项目文件、校验器、免费模型门禁和评分账本做成可复用资产。
 
@@ -18,9 +18,10 @@ PRW 不是一条流程，而是**两条临时线 + 一套插件支撑**：
 flowchart TB
   U[用户] --> L[Lead 主持]
   subgraph RT[圆桌线 · 规划 · 用完即散]
-    L --> B[蓝方：方向/可行性方案]
-    L --> R[红方：有证据的新异议]
+    L --> B[方案席：方向/可行性方案]
+    L --> R[质疑席：有证据的新异议]
     L --> T[任务划分席：任务树/并行优先]
+    L --> S[安全/成本/用户视角：约束与改进]
     B <--> R
   end
   RT --> F[PLAN-FROZEN.md + TASK-SPLIT]
@@ -115,7 +116,7 @@ flowchart LR
   - `ctx.slots.register` on `sidebar.right.pane.tab` key `prw:progress` → `ProgressPanel`
   - `ctx.slots.register` on `conversation.session.header.actions` id `prw-progress-open` → 标题栏 **PRW 进度** 按钮
 - `ProgressPanel` 每 5 秒 fetch 当前会话 `GET /api/prw-progress/tasks` 和 `task?id=...`；服务端用 `sessionId` 解析当前会话工作目录。
-- 面板内容：项目下拉、总进度条、当前/下一步/阻塞、任务块表、项目日志、**记一条项目日志**、**免费 PRW 开关**（勾选=**免费优先**；未勾选=**默认模型**）、**自定义 Review 规则** textarea（保存到 `REVIEW-RULES.md`）。
+- 面板内容（0.4.0-preview.3 已同步 P2 生产 UI，待发布 beta；已发布 0.4.0-preview.2 仍为旧禁用/旧文案历史）：项目下拉、总进度条、当前/下一步/阻塞、任务块表、项目日志、**记一条项目日志**、**免费 PRW 开关**（真实开关：OFF/DETECTING_FULL/FREE_SILENT/DEGRADED_FAST_WATCH/VERIFYING_RECOVERY/开启失败；逐角色实际/有效路由与来源、重新验证/取消/改选候选走真实 API；Lead 只读实际路由+指路 DSH 原生选择器；无演示控件/假数据）、**自定义 Review 规则** textarea（保存到 `REVIEW-RULES.md`）。
 - 使用 `--dsw-alias-*` 主题变量，不另外 iframe/独立站。
 - 底部折叠的 **「反馈 / 遇到问题」**：类型、标题、描述、复现/预期/可选联系方式 + 勾选是否附带环境/项目摘要/最近 20 条日志；生成只写本地，提供「复制完整反馈内容」「打开 GitHub 新建 Issue」「预览反馈包」。
 
@@ -128,7 +129,7 @@ flowchart LR
 | GET | `/api/prw-progress/tasks` | 当前会话工作区 `.dsh/tasks` 中有 `status.json` 的项目 | 读 `status.json` |
 | GET | `/api/prw-progress/task?id=` | 项目进度、日志（最后 200 条）、Review 规则 | 读 |
 | POST | `/api/prw-progress/log` | 追加日志（自动脱敏） | `PROJECT-LOG.jsonl` |
-| POST | `/api/prw-progress/free-prw` | 写 `freePrw: true/false` 并更新 `updated` | `status.json` |
+| GET/POST | `/api/prw-progress/free-prw` | P2（0.4.0-preview.3 已实现，未发布 npm；生产 UI 已同步；已发布 0.4.0-preview.2 仍为旧行为）：GET 返回根作用域免费状态视图（子会话只读）；POST `{sessionId,enabled:true}` 开启一次完整检测（DETECTING_FULL）；`enabled:false`/`action:disable|cancel` 停一切并 OFF；`action:revalidate`（`role?`）定向完整复验；只读 `sessionId/id/enabled/action/role`，忽略额外 scope 字段；检测成功才镜像 `status.freePrw:true`，失败/取消/关闭为 false | 内存 plan + `status.json` 镜像 |
 | POST | `/api/prw-progress/review-rules` | 写项目自定义 Review 规则 | `REVIEW-RULES.md` |
 | POST | `/api/prw-progress/feedback` | 组装并脱敏反馈包，保存到本机；返回 GitHub 新建 Issue URL（不自动提交） | `.dsh/feedback/feedback-*.md` |
 
@@ -166,7 +167,7 @@ bin/prw-free-models.mjs   <snapshot-dir> [--bench <probe.json>] [--ledger <out.j
 
 - `cordis.patch.yml` 只注入**一个** DSH Agent preset：`prw-lead`（显示名 PRW，唯一用户入口；旧 `prw-pm`/`prw-wh`/`prw-review` 声明已删除）。PM/Review/WH 等是 PRW 内部角色：`lib/prw-roles/*.mjs` + `lib/prw-role-table.mjs` + `lib/prw-role-runtime.mjs` + `lib/prw-delegate-tool.mjs`，在 `agent/created` 装配，不是用户可选 preset；skills 路径由 `dsh-prw/package.json` 的 `skills` 目录解析。
 - `skills/multiagent-pipeline/SKILL.md`：总流程 / 角色 / 硬停 / 自动拉起 / 模型选择 / 免费开关 / 看门狗。
-- `skills/prw-decision/SKILL.md`：圆桌蓝红 + 任务划分席；只规划，不套 PRW。
+- `skills/prw-decision/SKILL.md`：圆桌（Lead 主持；默认 6 固定席 + 自定义席；开轮快照记 `roundtable/ROUNDTABLE.json`）；只规划，不套 PRW。
 - `skills/review/SKILL.md`：Review 两门、五维评分、真阻断、扣分、自定义 Review 规则、模型能力账本。
 - 运行时全局副本：`~/.dsh/skills/<name>/SKILL.md`；全局规则：`~/.dsh/AGENTS.md`。
 
@@ -226,7 +227,7 @@ flowchart LR
 
 - 总参数按 MoE 的 **total**（不是 active）≥100B；证据来自 provider 描述、canonical id、HF safetensors total（`parameter-evidence.json`）。未知大小/无工具证据不入选。
 - 静态合格只是候选；派发前还要当前 smoke/4 题探针实际返回成功。429/404/400 隐私限制/超时都记 `BLOCKED`，不自动选。
-- `freePrw` 开关：true=`免费优先`（先扫当前免费可用），false=`默认模型`；实际运行不是免费 PRW 时必须关，切回已验证免费后再开。UI、API、规则三处一致。
+- `freePrw` 镜像（P2，0.4.0-preview.3 已实现，未发布 npm；已发布 0.4.0-preview.2 仍为旧行为）：true 表示本次运行启用免费 PRW 策略（可能 FREE_SILENT 或 DEGRADED 混合态，不等于全员免费/永久免费）；false 表示 OFF/默认/手动；旧 true 不产生活动 plan。状态机/检测/快检/路由观测见 `lib/prw-free-detector.mjs`、`lib/prw-free-prw.mjs`、`lib/prw-route-observer.mjs`；生产 UI 已在 0.4.0-preview.3 同步（待发布 beta；已发布 0.4.0-preview.2 的旧禁用/旧文案为历史）。
 
 **评分锚定（当前版本，见 `lib/prw-model-capability.mjs`）**
 
@@ -354,5 +355,5 @@ node bin/prw-progress.mjs render <task-dir>
 - `cordis.patch.yml` 现在有**两个**用户 preset：`preset-prw-lead`（id `prw-lead`/name `PRW`/order 20，内部角色仍由 PRW 角色运行时装配，唯一 PRW 入口）与 `preset-daily-mode`（id `daily-mode`/name `日常模式`/order 30）。daily 独立 persona/agent-instructions/time-context + 通用工具：`tool-bash`∨`tool-pwsh`、`tool-fs`、`tool-fs-search`、`tool-jobs`、`tool-schedule`、`command-goal`+`tool-goal`、compaction 组、`tool-ask-user`、`tool-todo`、`tool-web`、`tool-cordis`、`skill-filesystem`、`tool-skill`、`present`、`tool-plugin-manager`、`tool-plugin-market`、`tool-document`。**不挂** `prw-role-toolkit`/`prw_delegate`/`tool-subagent-control`/delegation/plan-mode/任何 PRW 角色运行时或角色表。`tool-skill.excludedSkills=[official-plugins, personalized-pages, multiagent-pipeline, prw-decision, review]`：三件套在 catalog、显式加载与 `/name` 均不可注入（含全局同名副本）；`dsh-doc` 等官方助手保留；`skills/daily-mode/SKILL.md` 只服务日常。PRW 的 `tool-skill.excludedSkills` 仅追加 `daily-mode`，保持 PRW 可见 catalog 与改前一致（PRW 其他行不动）。
 - R1：`lib/prw-auto-resume.mjs` 新增 `agentPresetId(agent,ctx)`（`agentPresets.composedPreset(agent.ctx)` 优先、`session.header.agentPreset` 回落、未知 null）与 `isPrwAutoResumeAgent`；`index.js` 的 `installAutoResume` 在 `isTimeoutFailure` 后、pending/limiter 前守卫，仅 `prw-lead`（根/子代理）收到 `[PRW 自动拉起]`；daily/其他/未知不注入也不消耗 limiter。PRW 既有 followup `id`/`role` 脏改保留。
 - R3：`client.js` 以 `useSessions(state.byId[sessionId].projectionValues.agentPreset)` 判定；仅 `daily-mode` 时 header 按钮返回 null、`ProgressPanel` 返回单行中性提示「PRW 进度仅用于 PRW 模式。」（不调用原 `PrwProgressBody`、不发 PRW API、无 PRW 控件）；`prw-lead`/其他/未知会话保持原按钮与原主体。组件/条件测试为 Node + fake React（不是真实 GUI）。
-- 全局 `~/.dsh/AGENTS.md`：仅在活动模式 `daily-mode` 时对本文件/skills 的强制 PRW/先圆桌红蓝/PLAN-FROZEN/PM/Review/WH/看门狗/Review 门等**流程**条款豁免；`强制 PRW` 条首句加例外指针；不豁免安全/权限/隐私/用户确认，其他模式不变；entries 备份/哈希/读回见任务 `evidence/AGENTS.*`。
+- 全局 `~/.dsh/AGENTS.md`：仅在活动模式 `daily-mode` 时对本文件/skills 的强制 PRW/先圆桌/PLAN-FROZEN/PM/Review/WH/看门狗/Review 门等**流程**条款豁免；`强制 PRW` 条首句加例外指针；不豁免安全/权限/隐私/用户确认，其他模式不变；entries 备份/哈希/读回见任务 `evidence/AGENTS.*`。
 - 测试：`test/daily-mode-{static,r1,ui,isolated,timeout}.test.mjs`（证据在任务 `work/evidence/**`）；旧 PRW QA 的隔离证据落点改到当前任务 `work/regression/**`（旧任务不再被写入）；`prw-host-wiring` 双用户 preset 守卫适配，其余旧测试不动。未在真实 profile 上以真实模型/GUI 端到端验证；真实重载仅由 WH 在 Review 产物门 PASS 后用官方 `plugin_manager set_bundle`，结果见任务 `WH-REPORT.md`/`verify/**`。

@@ -19,7 +19,7 @@ export function qaBase(group, name) {
 }
 
 /** Boot the production bundle (dsh-prw from the repo) with optional host roleFaults injection. */
-export async function bootProduction({ group, name, scenario, script, roleFaults, timeoutMs = 180000, env = {} }) {
+export async function bootProduction({ group, name, scenario, script, roleFaults, timeoutMs = 180000, env = {}, freeModels = null } = {}) {
   const base = qaBase(group, name);
   const mock = await startMockLlm({ script: script ?? (() => ({ content: "OK" })) });
   const iso = makeIsolatedHome(name, {
@@ -29,7 +29,7 @@ export async function bootProduction({ group, name, scenario, script, roleFaults
     pluginDir: REPO_DIR,
   });
   const providerOverlay = path.join(base, "mock-provider.yml");
-  fs.writeFileSync(providerOverlay, mockProviderOverlay({ baseURL: mock.url }));
+  fs.writeFileSync(providerOverlay, mockProviderOverlay({ baseURL: mock.url, models: freeModels }));
   const patches = ["--patch", ENV_OVERLAY, "--patch", providerOverlay];
   // QA-only host config: read-only role diagnostics (roleDebug) and optional targeted fault injection.
   // The shipped cordis.patch.yml host row carries no config, so production never enables either.
@@ -40,6 +40,15 @@ export async function bootProduction({ group, name, scenario, script, roleFaults
     lines.push("");
     fs.writeFileSync(faultsOverlay, lines.join("\n"));
     patches.push("--patch", faultsOverlay);
+  }
+  if (Array.isArray(freeModels) && freeModels.length) {
+    // QA-only: allow explicit model routes (manual/free) for the isolated spike-mock provider.
+    const modelOverlay = path.join(base, "qa-model-selection.yml");
+    const ml = ["- insert:", "    - id: subagent-model-selection-settings", "      name: '@deepseek-ai/dsh-tool-subagent/model-selection-settings'", "      config:", "        enabled: true", "        allowedModels:"];
+    for (const m of freeModels) ml.push("          - provider: spike-mock", `            model: ${m}`);
+    ml.push("");
+    fs.writeFileSync(modelOverlay, ml.join("\n"));
+    patches.push("--patch", modelOverlay);
   }
   const scenarioPath = path.join(base, "scenario.json");
   fs.writeFileSync(scenarioPath, JSON.stringify({ ...scenario, startedAt: new Date().toISOString() }));

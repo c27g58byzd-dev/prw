@@ -80,11 +80,12 @@ test("V1 cordis.patch.yml declares exactly two user presets: PRW prw-lead + stan
   // daily skill isolation config.
   assert.ok(dailyBlock.includes("excludedSkills: [official-plugins, personalized-pages, multiagent-pipeline, prw-decision, review]"));
   // persona markers + safety boundary.
-  for (const needle of ["DAILY-MODE PERSONA", "日常模式」（daily-mode）", "最短可行步骤", "实际操作验证", "不启用圆桌/红蓝", "不调用 prw_delegate", "不可逆操作", "管理员权限/UAC/2FA", "2FA/登录由用户本人完成", "不是插件级强沙箱", "不声称真实模型 100% 遵从"]) {
+  for (const needle of ["DAILY-MODE PERSONA", "日常模式」（daily-mode）", "最短可行步骤", "实际操作验证", "不启用圆桌", "不调用 prw_delegate", "不可逆操作", "管理员权限/UAC/2FA", "2FA/登录由用户本人完成", "不是插件级强沙箱", "不声称真实模型 100% 遵从"]) {
     assert.ok(dailyBlock.includes(needle), `daily persona contains ${needle}`);
   }
   // PRW diff vs backup: exactly the one excludedSkills line.
   const backupYaml = readTask("evidence/backup-before/cordis.patch.yml");
+  assert.ok(backupYaml, "daily-mode backup-before/cordis.patch.yml must be present (the PRW-block diff guard must not be skipped silently)");
   let prwDiff = null;
   if (backupYaml) {
     const bl = backupYaml.split(/\r?\n/);
@@ -103,9 +104,16 @@ test("V1 cordis.patch.yml declares exactly two user presets: PRW prw-lead + stan
     const newWithoutNewRules = newLines.filter((l) => !NEW_RULE.test(l));
     // Normalize the authorized package/repo rename (dsh-prw -> backup name dsh-pjw, new repo -> backup repo) before comparing; everything else must be identical.
     const normalizedNew = newWithoutNewRules.join("\n").split("dsh-prw").join("dsh-pjw").split("c27g58byzd-dev/prw").join("c27g58byzd-dev/dsh-pjw").replace("excludedSkills: [official-plugins, personalized-pages, daily-mode]", "excludedSkills: [official-plugins, personalized-pages]");
-    assert.equal(normalizedNew, oldBlock, "PRW block differs from backup only by excludedSkills daily-mode, the user-required v2 persona rules and the authorized dsh-pjw->dsh-prw rename");
+    // 2026-12-29 authorized roundtable-seats rule: the fixed-entry sentence in the PRW persona is normalized before the historical diff.
+    const normalizeEntry = (s) => s.replace(/Fixed entry: [^\n]*?Lead decides and sends PM to refine\./g, "Fixed entry: <roundtable-entry>.");
+    // 2026-12-30 authorized readability fix: only the PRW preset description is localized (exact old/new strings -> same placeholder).
+    const PRW_DESC_OLD = '        description: "PRW: the only user-facing PRW mode. Internal roles (PM/Review/WH and future roles) are assembled by the PRW role runtime; children remain DSH-managed local subagents."';
+    const PRW_DESC_NEW = '        description: "PRW：唯一面向用户的 PRW 模式；PM/Review/WH 等内部角色由 PRW 角色运行时装配，子代理仍为 DSH 托管的本地子代理。"';
+    const normalizeAuthorizedDescription = (s) => s.replace(PRW_DESC_NEW, '        description: "<authorized PRW preset description localization>"').replace(PRW_DESC_OLD, '        description: "<authorized PRW preset description localization>"');
+    assert.equal(normalizeAuthorizedDescription(normalizeEntry(normalizedNew)), normalizeAuthorizedDescription(normalizeEntry(oldBlock)), "PRW block differs from backup only by excludedSkills daily-mode, the user-required v2 persona rules, the authorized dsh-pjw->dsh-prw rename, the authorized roundtable-seats fixed-entry rule and the authorized PRW preset description localization");
     assert.ok(addedRuleLines.length >= 4, "v2 user-required rule lines present in PRW persona");
     prwDiff = { comparedWithBackup: true, addedRuleLines: addedRuleLines.map(l => l.trim().slice(0, 70)) };
+    assert.equal(prwDiff.comparedWithBackup, true, "PRW-block backup diff was actually compared");
   } else {
     prwDiff = { comparedWithBackup: false, note: "backup not present in this checkout; structural assertions only" };
   }

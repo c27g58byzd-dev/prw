@@ -7,9 +7,9 @@
 
 ```text
 ① 圆桌（定方向，临时）
-   Lead 主持 · 蓝方出方向/可行方案 · 红方提有证据的异议 · 任务划分席给任务树
-        ↓ 红方提不出新成立异议
-② PLAN-FROZEN.md（+ 任务树）→ 蓝红/任务划分席解散
+   Lead 主持 · 方案席出方向/可行方案 · 安全/用户视角/质疑席/任务划分席按本席视角提要求与改进（不替其他席位权衡） · 质疑席提有证据的新异议 · 任务划分席给任务树 · 成本席压轴做最小可实现动作审查（其他席位发言后逐项要不可再精简证据）
+        ↓ 质疑席提不出新成立异议 + 成本席问题全部闭环 + 所有保留提议有不可再精简证据
+② PLAN-FROZEN.md（+ 任务树）→ 圆桌各席视角解散
         ↓ 只以冻结案启动
 ③ PRW 执行（临时）
    Lead 顶层负责
@@ -24,8 +24,11 @@
 ```text
 PRW
 ├─ ① 规划｜圆桌线（临时）
-│   ├─ 蓝方：方向 + 可行性 + 证据 + 边界 + 备选路线
-│   ├─ 红方：只提新异议；没证据或“我觉得”不算
+│   ├─ 方案席：方向 + 可行性 + 证据 + 边界 + 备选路线（逐条回应修订）
+│   ├─ 质疑席：只提新异议；没证据或“我觉得”不算
+│   ├─ 安全 / 用户视角 / 质疑席 / 任务划分席：按本席视角提要求与改进，不替其他席位权衡
+│   ├─ 成本（压轴）：其他席位发言后逐项审查，要求不可再精简证据
+│   ├─ 自定义席：名称 + 角度 + 可选提示词（增删下一轮生效）
 │   ├─ 任务划分席：任务树；并行优先；串行/脉动写原因
 │   └─ 出口：PLAN-FROZEN.md → 临时角色解散
 │
@@ -44,7 +47,7 @@ PRW
     ├─ 看进度：标题栏「PRW 进度」→ 右侧栏，每 5 秒刷新
     ├─ 留痕迹：status.json / PROJECT-LOG.jsonl / REVIEW-RULES.md
     ├─ 选模型：免费 + ≥100B + 工具可用 → smoke/试测 → 五维评分
-    ├─ 开关：勾选=免费优先；未勾选=默认模型；实际不是免费 PRW 时关掉
+    ├─ 开关（P2，0.4.0-preview.3 已实现，未发布 npm；生产 UI 已同步；已发布 0.4.0-preview.2 仍为旧行为）：true=本次运行启用免费策略（可能混合/降级，不等于全员免费）；false=默认/手动；Lead 不保证免费
     └─ 反馈：本机生成反馈包；复制完整内容或打开 GitHub Issue（不自动提交）
 ```
 
@@ -74,4 +77,4 @@ PRW
 
 ### 并列补充（2026-12-27）：日常模式 daily-mode
 
-除 PRW 外新增并列、独立的用户自选模式 `daily-mode`（显示名「日常模式」）：单一直接执行者，查官方手册/帮助/本地文档 → 最短可行步骤 → 实际验证 → 简明报告；不启用圆桌/红蓝/PLAN-FROZEN/PRW/PM/Review/WH/Review 门/看门狗/PRW 进度日志。独立工具面（文件/终端/搜索/jobs/普通 schedule+goal/web/cordis/skills/plugin manager+market/document/todo/ask-user/present）不含 `prw-role-toolkit`/`prw_delegate`/`tool-subagent-control`；`tool-skill.excludedSkills` 排除 `multiagent-pipeline/prw-decision/review` 并保留 `dsh-doc`/新增 `daily-mode` 指引；PRW 的 `excludedSkills` 只追加 `daily-mode` 以保持其可见目录不变。R1 自动拉起仅 `prw-lead`（根/子代理）；R3 仅 daily 会话隐藏「PRW 进度」按钮/面板换单行中性提示；全局 AGENTS 仅对 daily 豁免流程条款，不豁免安全/权限/隐私/确认，强制 PRW 条首句有例外指针。安全边界为 persona/skill 行为边界 + DSH 原生审批/沙箱，非强沙箱、不声称真实模型 100% 遵从；真实模型/GUI 未实测项见任务报告。详见 README「日常模式（daily-mode）」。
+除 PRW 外新增并列、独立的用户自选模式 `daily-mode`（显示名「日常模式」）：单一直接执行者，查官方手册/帮助/本地文档 → 最短可行步骤 → 实际验证 → 简明报告；不启用圆桌/PLAN-FROZEN/PRW/PM/Review/WH/Review 门/看门狗/PRW 进度日志。独立工具面（文件/终端/搜索/jobs/普通 schedule+goal/web/cordis/skills/plugin manager+market/document/todo/ask-user/present）不含 `prw-role-toolkit`/`prw_delegate`/`tool-subagent-control`；`tool-skill.excludedSkills` 排除 `multiagent-pipeline/prw-decision/review` 并保留 `dsh-doc`/新增 `daily-mode` 指引；PRW 的 `excludedSkills` 只追加 `daily-mode` 以保持其可见目录不变。R1 自动拉起仅 `prw-lead`（根/子代理）；R3 仅 daily 会话隐藏「PRW 进度」按钮/面板换单行中性提示；全局 AGENTS 仅对 daily 豁免流程条款，不豁免安全/权限/隐私/确认，强制 PRW 条首句有例外指针。安全边界为 persona/skill 行为边界 + DSH 原生审批/沙箱，非强沙箱、不声称真实模型 100% 遵从；真实模型/GUI 未实测项见任务报告。详见 README「日常模式（daily-mode）」。

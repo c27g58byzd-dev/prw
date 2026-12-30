@@ -13,7 +13,7 @@ const agentsFile = path.join(process.env.USERPROFILE || process.env.HOME || "", 
 test("intake/go gate is written into the actually-loaded PRW persona, skill, roles and global AGENTS", async () => {
   for (const k of ["先与用户讨论澄清", "是否全新项目", "好 / 可以开始了 / 开搞", "不得开圆桌", "不得建 task", "不得派子代理", "建议用户新开会话", "条件式授权", "记录条件 + 完成证据", "不走 PRW、不套此门", "记 `intake` 条目"]) assert.ok(skill.includes(k), `skill has ${k}`);
   assert.ok(yaml.includes("INTAKE/GO GATE (user rule 2026-12-28)"));
-  for (const k of ["brand-new project", "explicitly says go", "MUST NOT open the roundtable/red-blue planning", "Conditional authorization", "daily-mode does not use this gate"]) assert.ok(yaml.includes(k), `PRW persona has ${k}`);
+  for (const k of ["brand-new project", "explicitly says go", "MUST NOT open roundtable planning", "Conditional authorization", "daily-mode does not use this gate"]) assert.ok(yaml.includes(k), `PRW persona has ${k}`);
   const dailyPart = yaml.split("id: preset-daily-mode")[1] || "";
   assert.ok(!dailyPart.includes("INTAKE/GO GATE"), "daily persona does not get the PRW intake gate");
   const lead = (await import("../lib/prw-roles/lead.mjs")).default.prompt;

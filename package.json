@@ -1,9 +1,9 @@
 {
   "name": "dsh-prw",
-  "version": "0.4.0-preview.2",
-  "description": "Project Review Workflow (PRW) for DeepSeek Harness: roundtable/red-blue planning → PLAN-FROZEN → three-layer PRW execution (Lead top; PM plan & code; Review plan & code review; WH execute & feed back to Lead; 300s anomaly-only watchdog). Also ships a parallel standalone daily-mode (日常模式) preset for everyday single-point tasks with its own generic tool surface, excluded PRW skills, PRW-only timeout auto-resume and PRW-only progress UI. Models/API keys/quotas not included. (preview)",
+  "version": "0.5.0",
+  "description": "PRW（项目评审工作流）：圆桌规划（roundtable planning，Lead 主持，6 固定席 + 自定义席，成本席最小可实现动作审查与硬门槛冻结）→ PLAN-FROZEN → Lead/PM/Review/WH 协作执行；另含独立日常模式（daily-mode）、侧边栏五页签（项目进度/圆桌/证据池/设置/留言板）、免费 PRW（开启时验证/降级 300s 快检，默认可能收费）与可选付费兜底（可能收费）、JSON 宽容读取与展示兼容、MITNC-1.1 源码可用许可。",
   "type": "module",
-  "license": "MIT",
+  "license": "SEE LICENSE IN LICENSE",
   "author": "James",
   "repository": {
     "type": "git",
@@ -22,7 +22,7 @@
     "daily-mode",
     "everyday-assistant",
     "workflow",
-    "red-blue"
+    "roundtable"
   ],
   "publishConfig": {
     "access": "public"
@@ -73,7 +73,8 @@
   "bin": {
     "prw-preflight": "bin/prw-preflight.mjs",
     "prw-progress": "bin/prw-progress.mjs",
-    "prw-free-models": "bin/prw-free-models.mjs"
+    "prw-free-models": "bin/prw-free-models.mjs",
+    "prw-free-probe": "bin/prw-free-probe.mjs"
   },
   "scripts": {
     "test": "node --test test/*.test.mjs",

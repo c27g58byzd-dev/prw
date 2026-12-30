@@ -144,8 +144,12 @@ test("after accept: routes work; evidence page strict session binding; workspace
   r = await e.request("GET", "/api/prw-progress/task?id=demo&sessionId=sess-ok");
   assert.equal(r.status, 200); assert.equal(r.body.execution.schemaVersion, 1); assert.equal(r.body.status.watchSessionId, "sess-ok");
   r = await e.request("POST", "/api/prw-progress/free-prw", { sessionId: "sess-ok", id: "demo", enabled: true });
-  // Preview P1: free PRW automatic detection/routing is NOT shipped: enabling is refused explicitly and never sets status.freePrw=true.
-  assert.equal(r.status, 200); assert.equal(r.body.ok, false); assert.equal(r.body.code, "free_detector_unavailable"); assert.equal(JSON.parse(fs.readFileSync(path.join(e.taskDir, "status.json"), "utf8")).freePrw === true, false);
+  // P2: enable starts a full detection (DETECTING_FULL); a failed detection returns to OFF and never writes status.freePrw=true.
+  assert.equal(r.status, 200); assert.equal(r.body.ok, true); assert.equal(r.body.state, "DETECTING_FULL");
+  let fv = null;
+  for (let i = 0; i < 100; i++) { fv = await e.request("GET", "/api/prw-progress/free-prw?sessionId=sess-ok"); if (fv.body.state === "OFF" && fv.body.lastError) break; await new Promise((res) => setTimeout(res, 10)); }
+  assert.equal(fv.body.ok, true); assert.equal(fv.body.enabled, false); assert.equal(fv.body.state, "OFF"); assert.ok(fv.body.lastError && /^free_/.test(fv.body.lastError.code), "failed detection records a free_* error");
+  assert.equal(JSON.parse(fs.readFileSync(path.join(e.taskDir, "status.json"), "utf8")).freePrw === true, false);
   r = await e.request("POST", "/api/prw-progress/free-prw", { sessionId: "sess-ok", id: "demo", enabled: false });
   assert.equal(r.status, 200); assert.equal(r.body.ok, true); assert.equal(JSON.parse(fs.readFileSync(path.join(e.taskDir, "status.json"), "utf8")).freePrw, false);
   // evidence: strict sessionId
@@ -334,10 +338,10 @@ test("/models + /log data (P1 preview): live root writable; allowedRoutes whitel
   let r = await e.request("GET", "/api/prw-progress/models?sessionId=sess-ok");
   assert.equal(r.status, 200); assert.equal(r.body.ok, true); assert.equal(r.body.rootKey, "sess-ok"); assert.equal(r.body.writable, true);
   assert.deepEqual(r.body.allowed, [{ provider: "provA", model: "fast-1" }]); assert.equal(r.body.allowedStatus, "ok");
-  assert.deepEqual(r.body.roles, { PM: { pin: null, state: "default" }, Review: { pin: null, state: "default" }, WH: { pin: null, state: "default" } });
-  assert.equal(r.body.lead.readonly, true); assert.equal(r.body.lead.route, null); assert.ok(r.body.lead.note.includes("暂不可读取")); assert.equal(r.body.free.state, "unavailable"); assert.equal(r.body.free.enabled, false);
+  for (const role of ["PM", "Review", "WH"]) { assert.equal(r.body.roles[role].pin, null); assert.equal(r.body.roles[role].state, "default"); assert.equal(r.body.roles[role].verified, false); assert.equal(r.body.roles[role].source, "default"); }
+  assert.equal(r.body.lead.readonly, true); assert.equal(r.body.lead.route, null); assert.ok(r.body.lead.note.includes("暂不可读取")); assert.equal(r.body.free.state, "OFF"); assert.equal(r.body.free.enabled, false);
   r = await e.request("POST", "/api/prw-progress/models", { sessionId: "sess-ok", role: "PM", route: { provider: "provA", model: "fast-1" }, rootId: "evil", projectId: "evil", watchSessionId: "evil" });
-  assert.equal(r.status, 200); assert.equal(r.body.rootKey, "sess-ok"); assert.deepEqual(r.body.roles.PM, { pin: { provider: "provA", model: "fast-1" }, state: "manual" });
+  assert.equal(r.status, 200); assert.equal(r.body.rootKey, "sess-ok"); assert.deepEqual(r.body.roles.PM.pin, { provider: "provA", model: "fast-1" }); assert.equal(r.body.roles.PM.state, "manual");
   r = await e.request("GET", "/api/prw-progress/models?sessionId=sess-ok"); assert.equal(r.body.roles.PM.state, "manual");
   // negative controls: Lead/unknown role, malformed route, route outside live allowedRoutes
   assert.equal((await e.request("POST", "/api/prw-progress/models", { sessionId: "sess-ok", role: "Lead", route: "default" })).status, 400);

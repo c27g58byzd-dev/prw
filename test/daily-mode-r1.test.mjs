@@ -148,8 +148,8 @@ test("R1 wiring: apply() mounts one auto-resume listener + role runtime; a daily
   // v2: agent/error = timeout auto-resume + feedback error observer; agent/disposed = auto-resume + auto-advance
   // controller; agent/created = role runtime + auto-advance controller + intake gate + workspace observer.
   assert.equal(h.listeners.get("agent/error")?.length, 2);
-  assert.equal(h.listeners.get("agent/disposed")?.length, 2);
-  assert.equal(h.listeners.get("agent/created")?.length, 4);
+  assert.equal(h.listeners.get("agent/disposed")?.length, 3);
+  assert.equal(h.listeners.get("agent/created")?.length, 5);
   const daily = makeAgent({ id: "session-apply-daily", preset: "daily-mode", composed: "daily-mode" });
   daily.ctx.tools = { getAll() { throw new Error("daily role runtime must not inspect tools"); }, restrict() { throw new Error("daily role runtime must not restrict tools"); } };
   await assert.doesNotReject(async () => { for (const fn of h.listeners.get("agent/created")) await fn({ agent: daily, source: "startup" }); });

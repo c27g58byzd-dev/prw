@@ -46,9 +46,9 @@ function demoModel(over = {}) {
   return { status: { title: "侧边栏升级", goal: "让侧边栏直接回答做到哪、下一步是什么、依据在哪。", stage: "阶段 2 进行中", percent: 47, next: "证据池交互收口", updated: "2026-12-28T08:58:00+08:00", plan: { version: "v2", approvedAt: "2026-12-27", title: "已通过方案", goal: "把侧边栏改成项目展示。", deliverables: ["项目概览", "工作拆分与进度"], doneCriteria: ["进度可追溯"], inScope: ["呈现项目目标"], outOfScope: ["不把流程放前场"], acceptance: ["可点击展开"], evidence: { kind: "file", scope: "task", path: "PLAN-FROZEN.md", label: "方案原文" } }, outputs: ["方案 v2"], verified: ["基线测试"], unverified: ["真实预览"], boundaries: ["不抓外链"], risks: [{ text: "证据预览可能联网" }], needsDecision: [], blockers: [] }, fullExecution: { items: fullItems }, execution: derived, loading: false, selected: "demo", prefs: { ...T.DEFAULT_PREFS }, phaseOpen: {}, groupOpen: {}, planOpen: false, onTogglePhase() {}, onToggleGroup() {}, onTogglePlan() {}, onEvidenceJump() {}, ...over };
 }
 
-test("tabs/prefs: fixed 4-tab order, default project tab, prefs load merges defaults; localStorage is only used for display prefs", () => {
-  assert.deepEqual(T.TABS.map(t => t.label), ["项目进度", "证据池", "设置", "留言板"]);
-  assert.equal(T.TABS.map(t => t.id).join(","), "project,evidence,settings,board");
+test("tabs/prefs: fixed 5-tab order (roundtable added), default project tab, prefs load merges defaults; localStorage is only used for display prefs", () => {
+  assert.deepEqual(T.TABS.map(t => t.label), ["项目进度", "圆桌", "证据池", "设置", "留言板"]);
+  assert.equal(T.TABS.map(t => t.id).join(","), "project,roundtable,evidence,settings,board");
   assert.equal(T.PREFS_KEY, "dsh-prw.ui-prefs.v1");
   assert.equal(T.DEFAULT_PREFS.defaultTab, "project"); assert.equal(T.DEFAULT_PREFS.defaultExpand, "current"); assert.equal(T.DEFAULT_PREFS.showDonePhases, true); assert.equal(T.DEFAULT_PREFS.compact, false);
   const store = { "dsh-prw.ui-prefs.v1": JSON.stringify({ defaultTab: "board", compact: true }) };
@@ -220,7 +220,7 @@ test("local open confirmation gate: disclosure text (localStorage path, not offl
   assert.ok(/function confirmOpenLocal\(\) \{\s*const item = confirmItem; setConfirmItem\(null\);/.test(SOURCE));
 });
 
-test("settings page (P1 preview): 3 real switches (free disabled/honest) + compact adv status + counts-only upload + folded prefs/rules/feedback/backstage run-log+diagnostics + model card; no planned rows; no 全员/永久免费 claims", () => {
+test("settings page (P1+P2): 3 real switches (free PRW real, enabled when Host view is available) + compact adv status + counts-only upload + folded prefs/rules/feedback/backstage run-log+diagnostics + model card; no planned rows; no fake free claims", () => {
   const prefs = { ...T.DEFAULT_PREFS, defaultTab: "evidence", compact: true };
   const consent = { status: "accepted", termsVersion: "2026-12-28.2", termsHash: "a".repeat(64), terms: ["1. 开发辅助工具：不保证结果，不构成专业建议。", "2. 禁止违法用途：诈骗、洗钱、赌博等。", "3. 用户自行负责。", "4. 持牌专业审查。", "5. 非法律意见，发布前专业审阅。"], consent: { acceptedAt: "t" } };
   const fbForm = { type: "bug", title: "", description: "", steps: "", expected: "", contact: "", submissionId: "11111111-1111-4111-8111-111111111111", result: null };
@@ -229,7 +229,7 @@ test("settings page (P1 preview): 3 real switches (free disabled/honest) + compa
     status: { title: "Demo", stage: "build", percent: 30, freePrw: true }, prefs, consent,
     autoAdvance: { enabled: true, managed: true, ledger: { retiredCount: 1 }, runtime: { lastCheckAt: at, lastCheckResult: "normal", nextCheckAt: at + 300000, lastError: { at: at - 1000, taskId: "demo", reason: "rate_limited" }, lastFiredAt: null, recent: [] } },
     autoFeedback: { enabled: true, tokenAvailable: true, tokenSource: "desktop-token", stats: { uploaded: 2, failed: 1, rate_limited: 1, label_unverified: 1, unknown_outcome: 1, drafted: 1, lastErrorCode: "http_401", lastIssueUrl: "https://github.com/c27g58byzd-dev/prw/issues/7" }, records: [{ fingerprint: "abcdef0123456789", status: "unknown_outcome", lastError: "network_error", repostNotBefore: 1, issueUrl: null, draftFile: "C:\\\\tmp\\\\auto-feedback-draft.md" }, { fingerprint: "0123456789abcdef", status: "failed", lastError: "http_401", draftFile: "C:\\\\tmp\\\\failed-draft.md" }] },
-    models: { ok: true, allowed: [{ provider: "provA", model: "fast-1" }], allowedStatus: "ok", writable: true, roles: { PM: { pin: null, state: "default" }, Review: { pin: { provider: "provA", model: "fast-1" }, state: "manual" }, WH: { pin: null, state: "default" } }, lead: { readonly: true, route: null, note: "当前路由暂不可读取（预览版不含路由观测）；请在 /model 或 composer 查看" }, free: { state: "unavailable" } },
+    models: { ok: true, allowed: [{ provider: "provA", model: "fast-1" }], allowedStatus: "ok", writable: true, roles: { PM: { pin: null, state: "default" }, Review: { pin: { provider: "provA", model: "fast-1" }, state: "manual" }, WH: { pin: null, state: "default" } }, lead: { readonly: true, route: null, note: "当前 Lead 路由暂不可读取；请在 /model 或 composer 查看（PRW 不写/不保证免费）" }, free: { ok: true, enabled: false, state: "OFF", label: "未启用（默认/手动）", kicker: "免费优先（仅 PRW 新派发子代理，本次运行；开启时验证 / 降级时每 300s 快检）", roles: { PM: { pin: null, source: "default", effective: null, verified: false, degraded: false, observed: [], note: "默认（DSH 原生默认/继承，可能收费）" }, Review: { pin: { provider: "provA", model: "fast-1" }, source: "manual", effective: { provider: "provA", model: "fast-1" }, verified: false, degraded: false, observed: [], note: "手动固定" }, WH: { pin: null, source: "default", effective: null, verified: false, degraded: false, observed: [], note: "默认（DSH 原生默认/继承，可能收费）" } }, notes: {}, candidates: [], lastFast: null, lastError: null, verifyError: null } },
     saving: false, retryMessage: "已重试：1 条", logs: [{ ts: "2026-12-28T15:10:00+08:00", actor: "lead", type: "review", message: "产物门 PASS 90.6", data: { kind: "run-record", runType: "Review", result: "pass", summary: "PASS 90.6/100", detail: "五维明细", files: ["reviews/x.md"] } }],
     logForm: { actor: "Lead", type: "decision", message: "", evidence: "" }, rulesText: "规则 A", rulesSaved: true, fbForm, fbResult: null,
     onChangePref() {}, onToggleFreePrw() {}, onToggleAutoAdvance() {}, onToggleAutoFeedback() {}, onRetryFeedback() {}, onRetryRecord() {}, onSubmitLog() {}, onLogForm() {}, onSaveRules() {}, onRulesText() {}, onFbForm() {}, onSubmitFeedback() {}, onChangeModel() {},
@@ -237,12 +237,14 @@ test("settings page (P1 preview): 3 real switches (free disabled/honest) + compa
   const tree = T.renderSettingsPage(m); const t = text(tree); const json = JSON.stringify(tree);
   const switches = findNodes(tree, n => n.type === "input" && n.props.role === "switch");
   assert.equal(switches.length, 3, "exactly three real run switches");
-  assert.deepEqual(switches.map(x => x.props["aria-label"]), ["免费 PRW 开关（未启用）", "自动推进开关", "自动上传反馈开关"]);
-  assert.equal(switches[0].props.checked, false); assert.equal(switches[0].props.disabled, true, "free PRW is never enableable in P1 preview");
+  assert.deepEqual(switches.map(x => x.props["aria-label"]), ["免费 PRW 开关（免费优先）", "自动推进开关", "自动上传反馈开关"]);
+  assert.equal(switches[0].props.checked, false); assert.equal(switches[0].props.disabled, false, "free PRW is a real switch when the Host view is available and writable");
   assert.equal(switches[1].props.checked, true); assert.equal(switches[2].props.checked, true); assert.equal(switches[1].props.disabled, false);
   assert.equal(findNodes(tree, n => n.props && n.props["data-planned"] === "true").length, 0, "no planned rows");
-  assert.equal(t.includes("规划中"), false); assert.equal(t.includes("免费优先"), false, "never claim free priority/active");
-  assert.ok(t.includes("旧版标记·未生效"), "old status.freePrw=true is labelled legacy/not effective");
+  assert.equal(t.includes("规划中"), false);
+  assert.ok(t.includes("免费优先（仅 PRW 新派发子代理，本次运行；开启时验证 / 降级时每 300s 快检）"), "kicker shown (free priority only for new PRW subagent dispatches this run)");
+  assert.ok(!t.includes("免费优先已生效"), "OFF must not claim the free priority is active");
+  assert.ok(t.includes("旧 status.freePrw 标记·未生效（不产生活动计划，以当前免费状态为准）"), "old status.freePrw=true is labelled legacy/not an active plan");
   // compact auto-advance status line
   const adv = findNodes(tree, n => n.props && n.props["data-prw-adv-status"] === "true")[0]; const atxt = text(adv);
   for (const k of ["最近自检", "正常（未注入）", "下次检查", "最近异常", "rate_limited"]) assert.ok(atxt.includes(k), "adv status has " + k);
@@ -256,6 +258,9 @@ test("settings page (P1 preview): 3 real switches (free disabled/honest) + compa
   const prefInputs = findNodes(tree, n => n.type === "input" && n.props["data-pref"]); assert.equal(prefInputs.length, 5);
   const prefSelects = findNodes(tree, n => n.type === "select" && n.props["data-pref"]); assert.equal(prefSelects.map(x => x.props["data-pref"]).sort().join(","), "defaultExpand,defaultTab");
   assert.equal(prefSelects.find(x => x.props["data-pref"] === "defaultTab").props.value, "evidence");
+  const tabSel = prefSelects.find(x => x.props["data-pref"] === "defaultTab");
+  const tabOpts = findNodes(tabSel, n => n.type === "option").map(o => [o.props.value, text(o)]);
+  assert.deepEqual(tabOpts, [["project", "项目进度"], ["roundtable", "圆桌"], ["evidence", "证据池"], ["settings", "设置"], ["board", "留言板"]], "default-tab select offers the 圆桌 tab too (5 options)");
   assert.equal(prefInputs.find(x => x.props["data-pref"] === "compact").props.checked, true);
   // fixed rules: three sentences with all required phrases
   const rules = findNodes(tree, n => n.type === "div" && n.props["data-prw-fixed-rules"] === "true")[0]; const rtxt = text(rules);
@@ -267,10 +272,12 @@ test("settings page (P1 preview): 3 real switches (free disabled/honest) + compa
   for (const k of ["includeEnv", "includeLogs", "includeStatus"]) assert.ok(!json.includes(k), "no include* opt-out: " + k);
   // model card: Lead readonly, 3 role selects, P1 free not available
   const mc = findNodes(tree, n => n.props && n.props["data-prw-model-card"] === "true")[0]; const mt = text(mc);
-  const sels = findNodes(mc, n => n.type === "select"); assert.deepEqual(sels.map(x => x.props["data-prw-model-role"]), ["PM", "Review", "WH"]);
+  const sels = findNodes(mc, n => n.type === "select" && n.props["data-prw-model-role"]);
+  assert.deepEqual(sels.map(x => x.props["data-prw-model-role"]), ["PM", "Review", "WH"], "exactly the three role selects carry data-prw-model-role");
+  assert.equal(findNodes(mc, n => n.type === "select" && n.props["data-prw-paid-fallback-select"] === "true").length, 1, "paid fallback select is separate from the role selects");
   assert.equal(findNodes(mc, n => n.type === "select" && /Lead/.test(String(n.props["aria-label"] || ""))).length, 0, "no Lead select");
-  assert.ok(mt.includes("当前路由暂不可读取（预览版不含路由观测）") && mt.includes("不自动切换 Lead") && mt.includes("默认 ≠ 免费，可能收费") && mt.includes("下一次新派发生效"));
-  assert.ok(mt.includes("未启用（预览版不含自动检测/免费路由）")); assert.ok(!/全员免费|永久免费|所有角色都免费/.test(mt));
+  assert.ok(mt.includes("当前 Lead 路由暂不可读取；请在 /model 或 composer 查看（PRW 不写/不保证免费）") && mt.includes("不自动切换 Lead") && mt.includes("默认 ≠ 免费，可能收费") && mt.includes("下一次新派发生效"));
+  assert.ok(mt.includes("未启用（默认/手动）· 零扫描")); assert.ok(!mt.includes("预览版")); assert.ok(!/全员免费|永久免费|所有角色都免费|绝不转收费/.test(mt));
   assert.equal(sels[0].props.value, "default"); assert.equal(sels[1].props.value, JSON.stringify({ provider: "provA", model: "fast-1" }));
   assert.equal(text(findNodes(mc, n => n.props && n.props["data-prw-model-state"] === "Review")[0]).includes("手动固定"), true);
   // backstage folded: run log (derived from task run-record + watchdogLog/runtime) + upload diagnostics + log form + review rules

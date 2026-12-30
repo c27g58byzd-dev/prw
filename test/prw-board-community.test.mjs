@@ -162,47 +162,60 @@ test("isolation: community card does not enter the consent gate, terms, auto-fee
   assert.ok(SOURCE.includes("renderBoardPage") && SOURCE.includes("renderCommunityCard()"));
 });
 
-test("release prep: package version 0.4.0-preview.2, docs files whitelist, README/PREVIEW/CHANGELOG version notes and preserved P2 boundaries", () => {
+test("release prep: package version 0.5.0, docs files whitelist, README/PREVIEW/CHANGELOG version notes and preserved P2 boundaries", () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(REPO, "package.json"), "utf8"));
-  assert.equal(pkg.version, "0.4.0-preview.2");
+  assert.equal(pkg.version, "0.5.0");
   assert.ok(pkg.files.includes("docs"));
   assert.ok(fs.existsSync(path.join(REPO, "docs", "assets", "qq-group-799310080.png")));
   assert.ok(fs.existsSync(path.join(REPO, "docs", "COMMUNITY.md")));
   const readme = fs.readFileSync(path.join(REPO, "README.md"), "utf8");
   const readmeLines = readme.split(/\r?\n/);
-  assert.ok(readmeLines[2].includes("0.4.0-preview.2"));
-  assert.ok(readmeLines[2].includes("beta"));
-  assert.ok(readmeLines[2].includes("0.3.0"));
-  assert.ok(readmeLines[2].includes("本轮将作为 **beta 预览**发布"), "README top states preview.2 is pending beta publication");
-  assert.ok(!readmeLines[2].includes("0.4.0-preview.1"), "README top names only the current preview version");
+  const readmeTop = readmeLines.find(l => l.startsWith("> **版本区分**"));
+  assert.ok(readmeTop, "README top version note present");
+  assert.ok(readmeTop.includes("0.5.0"), "README top names the current unpublished 0.5.0");
+  assert.ok(readmeTop.includes("beta"));
+  assert.ok(readmeTop.includes("0.3.0"));
+  assert.ok(readmeTop.includes("0.4.0-preview.2"), "README top names published preview.2 as history / old behavior");
+  assert.ok(readmeTop.includes("未发布 npm") && readmeTop.includes("P2 免费 PRW"), "README top states 0.5.0 is unpublished and carries the P2 work");
+  assert.ok(readmeTop.includes("生产 client.js UI") && readmeTop.includes("已发布 0.4.0-preview.2 仍为旧行为") && readmeTop.includes("待发布"));
+  assert.ok(!readmeTop.includes("0.4.0-preview.1"), "README top does not name preview.1");
   assert.ok(readme.includes("QQ 用户群"));
   assert.ok(readme.includes("799310080"));
   // No other group label in user-facing QQ entry text.
-  const readmeQQ = readme.split(/\r?\n/).slice(11, 18).join("\n");
+  // Locate the QQ section dynamically (the 0.5.0 summary shifts fixed line slices).
+  const readmeLinesQQ = readme.split(/\r?\n/);
+  const qqStart = readmeLinesQQ.findIndex(l => l.startsWith("## QQ 用户群"));
+  assert.ok(qqStart > 0, "README QQ user group section present");
+  const readmeQQ = readmeLinesQQ.slice(qqStart, qqStart + 7).join("\n");
   assert.ok(readmeQQ.includes("QQ 用户群（799310080）"));
   assert.ok(!readmeQQ.includes("用户交流群"));
   const preview = fs.readFileSync(path.join(REPO, "PREVIEW.md"), "utf8");
   const previewLines = preview.split(/\r?\n/);
-  assert.ok(previewLines[0].includes("0.4.0-preview.2"));
-  assert.ok(previewLines[2].includes("0.4.0-preview.2"));
+  assert.ok(previewLines[0].includes("0.5.0"));
+  assert.ok(previewLines[2].includes("0.5.0"));
   assert.ok(previewLines[2].includes("beta"));
   assert.ok(previewLines[2].includes("0.3.0"));
-  assert.ok(preview.includes("本轮将发布到 npm **beta**"), "PREVIEW states preview.2 is pending beta publication");
-  assert.ok(!preview.includes("0.4.0-preview.2 已发布") && !preview.includes("本 preview（0.4.0-preview.2）已发布"), "preview.2 is not claimed as already published before Lead publishes");
-  assert.ok(preview.includes("留言板底部社区卡片"));
+  assert.ok(previewLines[2].includes("尚未发布 npm"), "PREVIEW states 0.5.0 is not yet published");
+  assert.ok(!preview.includes("0.5.0 已发布") && !preview.includes("本 preview（0.5.0）已发布"), "0.5.0 is not claimed as already published before Lead publishes");
+  assert.ok(preview.includes("留言板底部 QQ 用户群社区卡片"));
   assert.ok(preview.includes("799310080"));
-  // P2 boundaries remain in PREVIEW.
-  assert.ok(preview.includes("未包含（P2"));
-  assert.ok(preview.includes("免费 PRW 自动检测"));
-  assert.ok(preview.includes("不得宣称可用"));
-  assert.ok(preview.includes("一律未勾选/不可开启"));
+  // P2 history: preview.3 was never published and is merged into 0.5.0; published preview.2 remains old behavior.
+  assert.ok(preview.includes("0.4.0-preview.3 从未发布 npm"));
+  assert.ok(preview.includes("展示兼容") && preview.includes("付费兜底（可能收费）"));
+  assert.ok(preview.includes("free_detector_unavailable"));
+  assert.ok(!preview.includes("仍未包含（P2-B）"));
+  assert.ok(preview.includes("## 历史：0.4.0-preview.2"), "published preview.2 stays as a history section");
   const changelog = fs.readFileSync(path.join(REPO, "CHANGELOG.md"), "utf8");
   const clines = changelog.split(/\r?\n/);
-  assert.equal(clines.find((l) => l.startsWith("## ")), "## 0.4.0-preview.2 — preview (beta, 2026-12-28)");
+  assert.equal(clines.find((l) => l.startsWith("## ")), "## 0.5.0 — 2026-12-30（未发布，目标 beta）");
+  assert.ok(!changelog.includes("Unreleased — P2"), "old Unreleased P2 heading replaced by the pending preview.3 entry");
+  assert.ok(changelog.includes("## 0.4.0-preview.2 — preview (beta, 2026-12-28)"), "published preview.2 history preserved");
+  assert.ok(changelog.includes("## 0.4.0-preview.3 — 历史预览快照（未发布 npm；已并入 0.5.0）"), "preview.3 is a never-published history snapshot");
   assert.ok(changelog.indexOf("## 0.4.0-preview.2") < changelog.indexOf("## 0.4.0-preview.1"));
   assert.ok(changelog.includes("QQ 用户群") && changelog.includes("799310080"));
   assert.ok(changelog.includes("TERMS_VERSION") && changelog.includes("2026-12-28.2"));
   const sidebar = fs.readFileSync(path.join(REPO, "docs", "SIDEBAR-V2.md"), "utf8");
+  assert.ok(sidebar.includes("0.4.0-preview.3"));
   assert.ok(sidebar.includes("0.4.0-preview.2"));
   assert.ok(sidebar.includes("留言板底部社区卡片"));
   assert.ok(!sidebar.includes("0.4.0-preview.1"));

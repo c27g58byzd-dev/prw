@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "revision": 1,
+  "updatedAt": "2026-12-29T13:00:00+08:00",
+  "custom": [
+    {
+      "id": "custom-1a2b3c4d",
+      "name": "法务",
+      "angle": "合规边界与不可逆操作",
+      "prompt": "",
+      "enabled": true,
+      "createdAt": "2026-12-29T13:00:00+08:00",
+      "updatedAt": "2026-12-29T13:00:00+08:00"
+    }
+  ]
+}
