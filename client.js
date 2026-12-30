@@ -221,17 +221,21 @@ window.__ModuleLoader__.load({
       if (ascii < minAscii) return false;
       return ascii / (ascii + cjk * cjkWeight) >= minRatio;
     }
-    /** Stage-code detector (independent of the long-sentence ASCII threshold): any printable ASCII code with a letter. */
+    /** Stage-code detector (independent of the long-sentence ASCII threshold): printable ASCII plus common typographic punctuation, with a letter. CJK letters never qualify. */
     function isEnglishStageCode(text) {
       const s = typeof text === 'string' ? text.trim() : '';
       if (!s) return false;
       if (/[\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF]/.test(s)) return false;
       if (!/[A-Za-z]/.test(s)) return false;
-      return /^[\x20-\x7E]+$/.test(s);
+      return /^[\x20-\x7E\u2010-\u2027\u2030-\u205E]+$/.test(s);
     }
     function stageRawText(raw) {
       if (raw === null || raw === undefined) return '';
       return (typeof raw === 'string' ? raw : safeText(raw)).trim();
+    }
+    function isPublishedStage(raw) {
+      const s = stageRawText(raw);
+      return /^published\b/i.test(s) && isEnglishStageCode(s);
     }
     function friendlyStage(rawStage, percent) {
       const raw = stageRawText(rawStage);
@@ -242,6 +246,7 @@ window.__ModuleLoader__.load({
       if (m) return 'v' + m[1] + ' 方案评审中';
       m = raw.match(/^minimal\s*\(round\s*(\d+)\s*frozen\)/i);
       if (m) return '最小实用版（第 ' + m[1] + ' 轮已冻结）';
+      if (isPublishedStage(raw)) return '已发布（详情见原文）';
       if (isEnglishStageCode(raw)) return STAGE_UNKNOWN_EN;
       return raw;
     }
@@ -252,6 +257,7 @@ window.__ModuleLoader__.load({
       if (raw && raw !== label) {
         if (label === STAGE_UNKNOWN_EN) showRaw = true;
         else if (/^minimal\s*\(round\s*\d+\s*frozen\)/i.test(raw)) showRaw = true;
+        else if (isPublishedStage(raw)) showRaw = true;
       }
       return { label, raw, showRaw };
     }

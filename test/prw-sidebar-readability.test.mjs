@@ -146,6 +146,53 @@ test("friendlyStage/stageDisplay: required mappings, unknown English placeholder
   assert.equal(T.friendlyStage(null, 50), "—");
 });
 
+const PUBLISHED_STAGE = "PUBLISHED (r7) — dsh-sync-preview@0.1.0-test.1 on npm (dist-tag test; latest=0.0.0-stage placeholder) + GitHub c27g58byzd-dev/dsh-sync 73 files; awaiting Owner real-device install/verification";
+
+test("PM-43 published stage with em dash: English stage is detected, labeled in Chinese, and raw is shown only folded", () => {
+  assert.equal(T.isEnglishStageCode(PUBLISHED_STAGE), true, "em dash must not hide an English stage code");
+  assert.equal(T.friendlyStage(PUBLISHED_STAGE, 100), "已发布（详情见原文）");
+  const d = T.stageDisplay(PUBLISHED_STAGE, 100);
+  assert.equal(d.label, "已发布（详情见原文）");
+  assert.equal(d.raw, PUBLISHED_STAGE);
+  assert.equal(d.showRaw, true, "published stage raw details must be available folded");
+  const tree = T.renderProjectPage(projectModel({ stage: PUBLISHED_STAGE, percent: 100 }, NO_VIEW));
+  const stageLabels = byAttr(tree, "data-prw-friendly-stage", "true");
+  assert.ok(stageLabels.length > 0, "stage label node exists");
+  for (const labelNode of stageLabels) {
+    assert.equal(text(labelNode), "阶段：已发布（详情见原文）");
+    assert.ok(!/PUBLISHED|dsh-sync-preview|npm|GitHub/.test(text(labelNode)), "visible stage label must not contain the English raw text");
+  }
+  const folded = byAttr(tree, "data-prw-original", "stage-overview")[0];
+  assert.ok(folded, "published stage raw details exist");
+  assert.notEqual(folded.props.open, true, "published stage raw is collapsed by default");
+  assert.ok(text(folded).includes(PUBLISHED_STAGE), "full English raw is preserved in the fold");
+});
+
+test("PM-43 typographic non-ASCII punctuation still counts as English stage, without dropping CJK letters", () => {
+  for (const raw of [
+    "accepted — pending",
+    "review – pending",
+    "owner’s “final” check…",
+    "preview… awaiting install",
+  ]) {
+    assert.equal(T.isEnglishStageCode(raw), true, raw);
+    assert.notEqual(T.friendlyStage(raw, 50), raw, "unknown English stage uses the English placeholder, not raw: " + raw);
+    const d = T.stageDisplay(raw, 50);
+    assert.equal(d.label, T.STAGE_UNKNOWN_EN, raw);
+    assert.equal(d.showRaw, true, raw);
+    assert.equal(d.raw, raw);
+  }
+  for (const raw of ["accepted — 待定", "已发布 — pending", "PUBLISHED（r7）— 中文", "v10 — 方案评审"]) {
+    assert.equal(T.isEnglishStageCode(raw), false, "CJK letters remain excluded: " + raw);
+    assert.equal(T.friendlyStage(raw, 50), raw, "mixed stage stays verbatim: " + raw);
+    assert.equal(T.stageDisplay(raw, 50).showRaw, false, "mixed stage is not folded: " + raw);
+  }
+  assert.equal(T.friendlyStage("v10-plan-review", 50), "v10 方案评审中");
+  assert.equal(T.stageDisplay("v10-plan-review", 50).showRaw, false);
+  assert.equal(T.friendlyStage("构建中", 50), "构建中");
+  assert.equal(T.stageDisplay("构建中", 50).showRaw, false);
+});
+
 test("keyword hints: coverage, negation handling, and no false pending/blocker claims", () => {
   const all = T.keywordHints("Restart DSH after publish; review plan gate and artifact audit; test and install; Owner approved; pass");
   for (const k of ["需要重启 DSH 后验证", "发布/交付", "Review 审查", "方案门", "产物审计", "测试", "安装/实机验证", "等待用户确认/操作", "已通过"]) assert.ok(all.includes(k), k + " in " + JSON.stringify(all));
