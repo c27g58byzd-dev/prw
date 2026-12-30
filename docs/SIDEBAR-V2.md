@@ -51,7 +51,7 @@
 - label：创建前 `ensureLabel`（GET label；404→POST labels；任何失败 `label_unavailable` 不建 Issue）；201 后校验响应 labels，缺失则 add-label 一次并核对，仍缺记 `label_unverified`（不记 uploaded、保留 issueUrl、不重发新 Issue）。422 按校验失败，不触发建 label。
 - Token：`PRW_FEEDBACK_TOKEN_FILE` → `~/Desktop/token.txt` → `gh auth token`；只在内存中进 Authorization header；不写入草稿/账本/错误/状态/测试输出；状态 API 只返回 `tokenAvailable/tokenSource`。
 - 手动反馈：`consent:true` + 项目必选；固定三项结构始终存在（未绑定写占位）；上传开关只管自动采集——已同意用户手动点击“生成并上传（公开 Issue）”仍会公开上传；自动事件在开关关时只写安全草稿。
-- 半月分析由 Lead 日程读取 `label:auto-feedback` 的 issues；插件保证 label、标题 `[自动反馈][模块][类别] <fp16>`、正文含版本/模块/指纹/环境摘要/固定三项。
+- 周分析（每周五 09:00 Asia/Shanghai，本机日程「自动反馈 Issue 每周分析」）由 Lead 读取 `label:auto-feedback` 的 issues（最近 7 天新增/更新优先）；插件保证 label、标题 `[自动反馈][模块][类别] <fp16>`、正文含版本/模块/指纹/环境摘要/固定三项。
 
 ## 6. 免责声明 / 同意门 / intake / demo-first
 
