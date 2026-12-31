@@ -365,4 +365,19 @@ test("cordis.patch.yml PRW preset description is Chinese and the whole file pars
   assert.match(pkg.description, /[\u4e00-\u9fff]/, "package description is Chinese");
   assert.ok(pkg.description.includes("roundtable planning") && pkg.description.includes("daily-mode"), "existing metadata terms kept for compatibility");
   assert.ok(SOURCE.includes("总进度（任务上报）") && SOURCE.includes("以插件宿主返回为准") && SOURCE.includes("允许模型列表（allowedModels）"), "client UI copy uses the Chinese labels with technical context");
+  // 2026-12-31 distribution docs: README/PREVIEW/locale current status is 0.5.0 on npm latest+beta (no old latest=0.3.0 current wording)
+  const readme = fs.readFileSync(path.join(REPO, "README.md"), "utf8");
+  const preview = fs.readFileSync(path.join(REPO, "PREVIEW.md"), "utf8");
+  const previewCurrent = preview.slice(0, preview.indexOf("## 历史：0.4.0-preview.3"));
+  const readmeTop = readme.split(/\r?\n/).find((l) => l.startsWith("> **版本区分**")) || "";
+  assert.ok(readmeTop.includes("已发布于 npm latest 与 beta") && readmeTop.includes("0.3.0 是旧 latest 历史") && readmeTop.includes("不需要 `@beta`"), "README top states the 0.5.0 latest+beta status and that @beta is not required");
+  assert.ok(!readmeTop.includes("latest 仍为 0.3.0") && !readmeTop.includes("@latest 仍为 0.3.0") && !readmeTop.includes("@beta 才是"), "README top keeps no old latest=0.3.0 current wording");
+  assert.ok(previewCurrent.includes("已发布于 npm latest 与 beta") && previewCurrent.includes("无需 `@beta`") && previewCurrent.includes("registry.npmmirror.com") && previewCurrent.includes("dsh-prw-0.5.0.tgz"), "PREVIEW current states 0.5.0 latest+beta status and the no-proxy install path");
+  assert.ok(!previewCurrent.includes("latest 仍为 0.3.0") && !previewCurrent.includes("@beta 才是"), "PREVIEW current keeps no old latest=0.3.0 current wording");
+  for (const loc of ["zh", "en"]) {
+    const meta = JSON.parse(fs.readFileSync(path.join(REPO, "locale", loc + ".json"), "utf8")).meta;
+    assert.ok(meta.description.includes("0.5.0") && meta.description.includes("daily-mode"), "locale/" + loc + " description keeps 0.5.0 and daily-mode");
+    assert.ok(meta.description.includes(loc === "zh" ? "已发布于 npm latest 与 beta" : "published to npm latest and beta"), "locale/" + loc + " description states npm latest+beta");
+    assert.ok(!meta.description.includes("latest 仍为 0.3.0") && !meta.description.includes("latest remains 0.3.0"), "locale/" + loc + " description drops latest=0.3.0");
+  }
 });

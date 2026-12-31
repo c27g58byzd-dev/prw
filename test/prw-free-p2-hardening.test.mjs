@@ -164,12 +164,13 @@ test("F3/S4: credential never appears in result, blocked reasons, snapshot files
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-test("F4: CHANGELOG version headings are unique (no duplicate preview.2 section) and the top section is 0.5.0 (published npm beta, 2026-12-30)", () => {
+test("F4: CHANGELOG version headings are unique (no duplicate preview.2 section) and the top section is 0.5.0 (published npm latest and beta; beta first 2026-12-30, latest also 0.5.0 on 2026-12-31)", () => {
   const repo = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1")), "..");
   const s = fs.readFileSync(path.join(repo, "CHANGELOG.md"), "utf8");
   const heads = s.split(/\r?\n/).filter(l => l.startsWith("## "));
   assert.equal(new Set(heads).size, heads.length, "duplicate CHANGELOG headings: " + heads.filter((h, i) => heads.indexOf(h) !== i).join(" | "));
   assert.equal(heads.filter(h => h.includes("0.4.0-preview.2")).length, 1);
-  assert.ok(heads[0].startsWith("## 0.5.0 — 2026-12-30（已发布 npm beta）"));
+  assert.ok(heads[0].startsWith("## 0.5.0 — 2026-12-30（已发布 npm latest 与 beta）"));
+  assert.ok(s.includes("0.3.0 是旧 latest 历史") && s.includes("0.4.0-preview.3 从未发布 npm"), "release status marks 0.3.0 as old latest history and preview.3 as never published");
   assert.equal(heads.filter(h => h.includes("0.4.0-preview.3")).length, 1);
 });

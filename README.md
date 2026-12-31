@@ -1,8 +1,8 @@
 # PRW 项目推进自动化插件（dsh-prw）
 
-> **版本区分**（2026-12-30）：**当前仓库 / 本机为 dsh-prw 0.5.0（大版本升级，已发布于 npm beta，2026-12-30）**。**npm latest 仍为 dsh-prw@0.3.0**（latest 未升级到 0.5.0）；**旧 beta 0.4.0-preview.2**（**已发布 0.4.0-preview.2 仍为旧行为**：免费 PRW 开关禁用/旧文案，历史）；**0.4.0-preview.3 从未发布 npm**，是已并入 0.5.0 的历史预览快照（P2 免费 PRW 后端+生产 client.js UI、圆桌席位首次落地）。**0.5.0 已包含并延续这些能力**，另有 JSON 宽容读取与展示兼容、付费兜底（可能收费）、中文可读化等；安装时 `npm i -g dsh-prw@beta` 得到 0.5.0，`@latest` 仍为 0.3.0。详见 PREVIEW.md、CHANGELOG.md。
+> **版本区分**（2026-12-31）：**当前仓库 / 本机为 dsh-prw 0.5.0（大版本升级，已发布于 npm latest 与 beta；2026-12-30 首发布 beta，2026-12-31 latest 也指向 0.5.0）**。**0.3.0 是旧 latest 历史**（0.5.0 之前 latest 指向它）；**旧 beta 0.4.0-preview.2**（**已发布 0.4.0-preview.2 仍为旧行为**：免费 PRW 开关禁用/旧文案，历史）；**0.4.0-preview.3 从未发布 npm**，是已并入 0.5.0 的历史预览快照（P2 免费 PRW 后端+生产 client.js UI、圆桌席位首次落地）。**0.5.0 已包含并延续这些能力**，另有 JSON 宽容读取与展示兼容、付费兜底（可能收费）、中文可读化等；现在 `@latest` 与 `@beta` 均解析到 0.5.0（装最新版不需要 `@beta`）。详见 PREVIEW.md、CHANGELOG.md。
 
-## 0.5.0 更新摘要（已发布 npm beta，2026-12-30）
+## 0.5.0 更新摘要（已发布 npm latest 与 beta）
 
 0.5.0 汇总 0.4.0-preview.3 之后已提交的插件能力（只列已实现；逐项明细见 CHANGELOG.md「0.5.0」条目）：
 
@@ -82,17 +82,38 @@ QQ 群号：**799310080**（自愿加入；手机 QQ 扫码或搜索群号即可
 
 ## 安装与开始
 
-要求：DSH `^0.3.0-rc.4`，Node.js ≥20。
+要求：DSH `^0.4.0-rc.1`，Node.js ≥20。
 
 ```sh
 dsh plugin --profile web add dsh-prw
 ```
 
-桌面版在 **Plugins / 插件市场** 安装；也可 `dsh plugin --profile web add dsh-prw@latest` 更新已装版本。安装后**重启 DSH**（或由官方 `plugin_manager` 重载），新建会话在模式选择器里选 **PRW**（`prw-lead`）或 **日常模式**（`daily-mode`）：
+标准安装直接解析 `latest` → 0.5.0，**无需 `@beta`**（`dsh-prw@latest` / `dsh-prw@beta` 现在也都是 0.5.0）。DSH 桌面版在 **「插件」页** 按包名 `dsh-prw` 安装/更新：已安装旧版时执行「更新」（或刷新后重启 DSH；以 DSH 版本界面为准）。安装后**重启 DSH**（或由官方 `plugin_manager` 重载），新建会话在模式选择器里选 **PRW**（`prw-lead`）或 **日常模式**（`daily-mode`）：
 - 选 **PRW**：把任务告诉它 → 它先走圆桌规划 → 质疑席无新异议 + 成本席问题全部闭环 + 所有保留提议有不可再精简证据 → 冻结 PLAN-FROZEN → 再进 PRW 执行（不再有 PM/Review/WH 模式可选）。
 - 选 **日常模式**：直接说单点事务目标 → 它查官方手册/帮助/本地文档 → 用最短可行步骤操作 → 实际验证 → 简明报告。见下节。
 
-> **版本（2026-12-30 更新）**：**dsh-prw 0.5.0 已发布于 npm beta（2026-12-30）**；**npm latest 仍为 0.3.0**（`@latest` 得到 0.3.0，`@beta` 才是 0.5.0）；**旧 beta 0.4.0-preview.2** 仍是历史旧行为（记录见 CHANGELOG）；0.4.0-preview.3 从未发布（未发布历史快照，已并入 0.5.0）；旧 dsh-pjw@0.2.0 已 deprecated（Legacy-migrate-to-dsh-prw）。本次发布后文档状态更正只进 GitHub，不再 npm 发布（tarball 已定格）。
+### 无代理 / 中国大陆网络安装
+
+安装卡点通常是 npm 源的可达性：插件包本身**无 dependencies、无 install 脚本、运行时不下载 GitHub 文件**，只要能连上 npm 源（npmjs 或国内镜像）即可。没有代理的机器可任选一种方式：
+
+1. **临时使用国内镜像（只对当前终端生效）**，再执行标准安装：
+   ```powershell
+   $env:NPM_CONFIG_REGISTRY = 'https://registry.npmmirror.com'
+   dsh plugin --profile web add dsh-prw
+   ```
+   ```sh
+   # Bash / sh
+   NPM_CONFIG_REGISTRY=https://registry.npmmirror.com dsh plugin --profile web add dsh-prw
+   ```
+2. **写入该机 `~/.npmrc`**：加一行 `registry=https://registry.npmmirror.com`，然后执行 `dsh plugin --profile web add dsh-prw`。
+3. **直链下载 tgz**：直接从国内镜像下载 [`https://registry.npmmirror.com/dsh-prw/-/dsh-prw-0.5.0.tgz`](https://registry.npmmirror.com/dsh-prw/-/dsh-prw-0.5.0.tgz)（离线时可先拷到目标机器）。
+4. **DSH 桌面「插件」页**：按包名 `dsh-prw` 安装/更新（执行「更新」或刷新后重启 DSH；以 DSH 版本界面为准）。
+
+镜像状态（2026-12-31 核实）：`https://registry.npmmirror.com/dsh-prw` 已同步，dist-tags `latest = 0.5.0`、`beta = 0.5.0`；0.5.0 tarball 的 shasum `b0bc288dc727981d3f568e61e3444f26dac68413` 与 npmjs 相同（可用 `Get-FileHash -Algorithm SHA1` 或 `shasum -a 1` 核对）。
+
+安全提示：不要关闭 SSL 校验、不要改 hosts、不要安装来源不明的“加速工具”；只从 npmjs 或上述镜像获取包。安装或更新后**重启 DSH**，新建会话在模式选择器里选 **PRW** 或 **日常模式**（见上）。
+
+> **版本（2026-12-31 更新）**：**dsh-prw 0.5.0 已发布于 npm latest 与 beta**（2026-12-30 首发布 beta；2026-12-31 latest 也指向 0.5.0）；`@latest` 直接得到 0.5.0，无需 `@beta`。**0.3.0 是旧 latest 历史**；**旧 beta 0.4.0-preview.2** 仍是历史旧行为（记录见 CHANGELOG）；0.4.0-preview.3 从未发布（未发布历史快照，已并入 0.5.0）；旧 dsh-pjw@0.2.0 已 deprecated（Legacy-migrate-to-dsh-prw）。本次发布后文档状态更正只进 GitHub，不再 npm 发布（0.5.0 tarball 已定格；README/描述以 GitHub 最新为准）。
 
 ## 日常模式（daily-mode）
 
