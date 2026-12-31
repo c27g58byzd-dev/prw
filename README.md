@@ -1,8 +1,18 @@
 # PRW 项目推进自动化插件（dsh-prw）
 
-> **版本区分**（2026-12-31）：**当前仓库 / 本机为 dsh-prw 0.5.0（大版本升级，已发布于 npm latest 与 beta；2026-12-30 首发布 beta，2026-12-31 latest 也指向 0.5.0）**。**0.3.0 是旧 latest 历史**（0.5.0 之前 latest 指向它）；**旧 beta 0.4.0-preview.2**（**已发布 0.4.0-preview.2 仍为旧行为**：免费 PRW 开关禁用/旧文案，历史）；**0.4.0-preview.3 从未发布 npm**，是已并入 0.5.0 的历史预览快照（P2 免费 PRW 后端+生产 client.js UI、圆桌席位首次落地）。**0.5.0 已包含并延续这些能力**，另有 JSON 宽容读取与展示兼容、付费兜底（可能收费）、中文可读化等；现在 `@latest` 与 `@beta` 均解析到 0.5.0（装最新版不需要 `@beta`）。详见 PREVIEW.md、CHANGELOG.md。
+> **一句话先说清楚**：PRW（dsh-prw）是装在 DeepSeek Harness 里的插件，给 AI 项目加一道把关流程——先把方向聊清楚、再动手，有人审查、进度看得见、断了能接。它还带一个独立的「日常模式」，装软件、整理文件、写文档这类小事可以直接交给它。模型、API Key 和额度由你的 DSH 提供，插件不含；可能收费，不保证结果。
 
-## 0.5.0 更新摘要（已发布 npm latest 与 beta）
+> **版本区分**：当前仓库/本机 **dsh-prw 0.5.1（已发布于 npm latest 与 beta，2026-12-31）**；上一版 **0.5.0**（2026-12-30 发布 beta；2026-12-31 latest 曾指向 0.5.0）；**0.3.0 是旧 latest 历史**；**旧 beta 0.4.0-preview.2**（已发布 0.4.0-preview.2 仍为旧行为，历史）；0.4.0-preview.3 从未发布 npm。安装不需要 `@beta`（`@latest` 与 `@beta` 均指向 0.5.1）。0.5.0 引入的 P2 免费 PRW、生产 client.js UI 等能力均包含在 0.5.1 中。
+
+## 0.5.1 更新摘要（已发布 npm latest 与 beta，2026-12-31）
+
+- 大白话简介/插件市场描述替换（去术语墙，用户可见一目了然）；中英文 locale 与 package description 已同步（候选 A）。
+- 无代理/国内镜像安装与 latest/beta 说明（见下方「安装与开始」）；0.5.1 的 shasum 以 `npm view dsh-prw@0.5.1 dist.shasum` 或镜像页面为准。
+- 含 em dash 等排版符号的英文 stage 中文可读化修复（`61143ab`）。
+- 发布后文档更正（0.5.0 tarball 已定格，0.5.1 为最新）。
+- 0.5.0 全部功能沿用（圆桌/成本席/免费 PRW/付费兜底/JSON 兼容/展示兼容/中文可读化/MITNC-1.1）。
+
+## 0.5.0 功能摘要（历史版本，已在 0.5.1 包含）
 
 0.5.0 汇总 0.4.0-preview.3 之后已提交的插件能力（只列已实现；逐项明细见 CHANGELOG.md「0.5.0」条目）：
 
@@ -13,7 +23,7 @@
 - **模型目录动态扫描**：免费检测遍历 profile 中**所有已配置 provider**（不再只认固定 4 个）；已知 provider 保留默认端点/配置 baseURL 覆盖；通用 provider 仅显式零价价格字段（两侧严格 0）+ 明确工具证据，缺失/非法 fail-closed；每个已配置 provider 结果均列出；严格价格解析拒绝 bool/空数组/空白；NVIDIA 仍以 Free Endpoint 徽章为证据。本机 profile 的 `allowedModels` 已补入当前默认路由 `vercel-ai-gateway/deepseek/deepseek-v4.1-flash`（配置侧变更，需重载生效）。
 - **许可证**：当前仓库/0.5.0 采用 **MIT + No Capture License (MITNC-1.1)**（源码可用，非 OSI 开源；`package.json` license 为 `SEE LICENSE IN LICENSE`）；已发布旧版本（0.4.0-preview.2 及更早）仍按当时随包的 MIT 许可。
 
-**0.5.0 未实现边界（路线图/待办，不属本版本）**：上下文耗尽自动搬家（跨上下文自动迁移/续跑）**未实现**；日常模式自动推进**未实现**（daily-mode 不运行 PRW 看门狗/自动推进）；`progress-table` 钩子**未实现**（仓库无该钩子）；`execution-plan` 模块属 PM-24 的未跟踪占位文件，未提交、未纳入 0.5.0。
+**0.5.0 未实现边界（同样适用于 0.5.1；路线图/待办，不属本版本）**：上下文耗尽自动搬家（跨上下文自动迁移/续跑）**未实现**；日常模式自动推进**未实现**（daily-mode 不运行 PRW 看门狗/自动推进）；`progress-table` 钩子**未实现**（仓库无该钩子）；`execution-plan` 模块属 PM-24 的未跟踪占位文件，未提交、未纳入 0.5.0/0.5.1。
 
 **文档同步状态**：`docs/ARCHITECTURE.md`、`docs/ARCHITECTURE.html`、`docs/ONE-PAGE.md`、`docs/ONE-PAGE.html`、`docs/SIDEBAR-V2.md` 的 0.5.0 当前口径（接口/兼容策略/契约 v2.5）为后续文档同步项，本次未改，仍保留 0.4.0-preview.3 历史描述（preview.3 从未发布，内容已并入 0.5.0）；skills/角色 prompt/cordis/全局规则同样未在本轮同步。
 
@@ -106,14 +116,14 @@ dsh plugin --profile web add dsh-prw
    NPM_CONFIG_REGISTRY=https://registry.npmmirror.com dsh plugin --profile web add dsh-prw
    ```
 2. **写入该机 `~/.npmrc`**：加一行 `registry=https://registry.npmmirror.com`，然后执行 `dsh plugin --profile web add dsh-prw`。
-3. **直链下载 tgz**：直接从国内镜像下载 [`https://registry.npmmirror.com/dsh-prw/-/dsh-prw-0.5.0.tgz`](https://registry.npmmirror.com/dsh-prw/-/dsh-prw-0.5.0.tgz)（离线时可先拷到目标机器）。
+3. **直链下载 tgz**：直接从国内镜像下载 [`https://registry.npmmirror.com/dsh-prw/-/dsh-prw-0.5.1.tgz`](https://registry.npmmirror.com/dsh-prw/-/dsh-prw-0.5.1.tgz)（离线时可先拷到目标机器）。
 4. **DSH 桌面「插件」页**：按包名 `dsh-prw` 安装/更新（执行「更新」或刷新后重启 DSH；以 DSH 版本界面为准）。
 
-镜像状态（2026-12-31 核实）：`https://registry.npmmirror.com/dsh-prw` 已同步，dist-tags `latest = 0.5.0`、`beta = 0.5.0`；0.5.0 tarball 的 shasum `b0bc288dc727981d3f568e61e3444f26dac68413` 与 npmjs 相同（可用 `Get-FileHash -Algorithm SHA1` 或 `shasum -a 1` 核对）。
+镜像状态（2026-12-31 核实）：`https://registry.npmmirror.com/dsh-prw` 已同步，dist-tags `latest = 0.5.1`、`beta = 0.5.1`；0.5.1 tarball shasum 以 `npm view dsh-prw@0.5.1 dist.shasum` 或镜像页面为准（不在此写具体 shasum）。
 
 安全提示：不要关闭 SSL 校验、不要改 hosts、不要安装来源不明的“加速工具”；只从 npmjs 或上述镜像获取包。安装或更新后**重启 DSH**，新建会话在模式选择器里选 **PRW** 或 **日常模式**（见上）。
 
-> **版本（2026-12-31 更新）**：**dsh-prw 0.5.0 已发布于 npm latest 与 beta**（2026-12-30 首发布 beta；2026-12-31 latest 也指向 0.5.0）；`@latest` 直接得到 0.5.0，无需 `@beta`。**0.3.0 是旧 latest 历史**；**旧 beta 0.4.0-preview.2** 仍是历史旧行为（记录见 CHANGELOG）；0.4.0-preview.3 从未发布（未发布历史快照，已并入 0.5.0）；旧 dsh-pjw@0.2.0 已 deprecated（Legacy-migrate-to-dsh-prw）。本次发布后文档状态更正只进 GitHub，不再 npm 发布（0.5.0 tarball 已定格；README/描述以 GitHub 最新为准）。
+> **版本（2026-12-31 更新）**：**dsh-prw 0.5.1 已发布于 npm latest 与 beta**（2026-12-31）`@latest` 直接得到 0.5.1，无需 `@beta`。**0.5.0（以及更早）是历史版本**；**0.3.0 是旧 latest 历史**；**旧 beta 0.4.0-preview.2** 仍是历史旧行为（记录见 CHANGELOG）；0.4.0-preview.3 从未发布（未发布历史快照，已并入 0.5.0）；旧 dsh-pjw@0.2.0 已 deprecated（Legacy-migrate-to-dsh-prw）。本次发布后文档状态更正只进 GitHub，不再 npm 发布（0.5.1 tarball 已定格；README/描述以 GitHub 最新为准）。
 
 ## 日常模式（daily-mode）
 

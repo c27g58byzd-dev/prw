@@ -1,7 +1,7 @@
 {
   "name": "dsh-prw",
-  "version": "0.5.0",
-  "description": "PRW（项目评审工作流）：圆桌规划（roundtable planning，Lead 主持，6 固定席 + 自定义席，成本席最小可实现动作审查与硬门槛冻结）→ PLAN-FROZEN → Lead/PM/Review/WH 协作执行；另含独立日常模式（daily-mode）、侧边栏五页签（项目进度/圆桌/证据池/设置/留言板）、免费 PRW（开启时验证/降级 300s 快检，默认可能收费）与可选付费兜底（可能收费）、JSON 宽容读取与展示兼容、MITNC-1.1 源码可用许可。",
+  "version": "0.5.1",
+  "description": "PRW 是 DeepSeek Harness 的插件，给 AI 项目加一道把关流程：先把方向聊清楚，再动手，有人审查，进度看得见，断了能接。另带独立的日常模式（daily-mode）处理装软件、整理文件、写文档等小事。模型、API Key 和额度由你的 DSH 提供，插件不含；可能收费，不保证结果。",
   "type": "module",
   "license": "SEE LICENSE IN LICENSE",
   "author": "James",

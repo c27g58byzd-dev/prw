@@ -1,8 +1,17 @@
 # Changelog
 
-## 0.5.0 — 2026-12-30（已发布 npm latest 与 beta）
+## 0.5.1 — 2026-12-31（已发布 npm latest 与 beta）
 
-- **发布状态**：**0.5.0 已发布 npm latest 与 beta（2026-12-30 首发布 beta；2026-12-31 latest 也指向 0.5.0）**。**0.3.0 是旧 latest 历史**（0.5.0 之前 latest 指向它）；**旧 beta 0.4.0-preview.2** 仍是历史旧行为；**0.4.0-preview.3 从未发布 npm**，是已并入 0.5.0 的历史预览快照（见下方历史条目）。现在 `@latest`、`@beta` 或直接 `dsh plugin --profile web add dsh-prw` 都得到 0.5.0，**无需 `@beta`**；无代理环境可用国内镜像 `https://registry.npmmirror.com`（安装说明见 README「安装与开始」）。**发布后的文档更正（2c9d79f、61143ab 等，以及 2026-12-31 的本安装/版本状态更正）只在 GitHub，不再 npm 发布**：npm 上的 0.5.0 tarball 已定格，包内 README/PREVIEW/CHANGELOG 为发布时的状态说明（**不包含**这些更新后的文字）；README/描述以 GitHub 最新为准。本次仅改文档/测试，不改业务代码/UI，version 保持 0.5.0。
+- 大白话简介替换插件市场/描述（去术语墙，选候选 A 并补英文版）：locale/zh.json、locale/en.json、`package.json` description 已同步，突出“把关流程 + 日常模式”，不再堆砌圆桌/PM/Review/WH 等架构术语；`0.5.0`/`0.5.1`/`已发布于` 等旧状态不出现在简介正文。
+- 无代理/镜像安装文档 & latest/beta 均指向 0.5.x（README「安装与开始」同步；国内镜像 `registry.npmmirror.com`、直链 `dsh-prw-0.5.1.tgz`、shasum 以 `npm view dsh-prw@0.5.1 dist.shasum` 为准）。
+- 修复含 em dash 排版符号英文 stage 的中文可读化（`61143ab`）。
+- 发布后文档更正（`2c9d79f` 等）：0.5.0 tarball 已定格、0.5.1 为最新，README/PREVIEW/CHANGELOG/locale 以 GitHub 最新为准，不再 npm 重发 0.5.0。
+- 0.5.1 沿用 0.5.0 全部功能（圆桌/成本席/免费 PRW/付费兜底/JSON 兼容/展示兼容/中文可读化/MITNC-1.1）；0.5.0 未实现边界（上下文自动搬家/日常模式自动推进/progress-table 钩子）同样适用于 0.5.1。
+- 版本状态：**0.3.0 是旧 latest 历史**；**0.4.0-preview.2 是历史旧 beta**；**0.4.0-preview.3 从未发布 npm**；现在安装无需 `@beta`（`@latest`/`@beta` 均指向 0.5.1）。0.5.0 引入的圆桌席位（`roundtable/seats.json`、`roundtable/ROUNDTABLE.json`、`/api/prw-progress/roundtable-seats` / `roundtable-seats`、成本席最小可实现动作审查）与免费 PRW/付费兜底、模型目录动态扫描等均在 0.5.1 中保留；真实含自定义席圆桌执行、真实付费调用等未验证。
+
+## 0.5.0 — 2026-12-30（历史版本；曾发布 npm latest 与 beta，已被 0.5.1 取代）
+
+- **发布状态**：**0.5.0 已发布 npm latest 与 beta（2026-12-30 首发布 beta；2026-12-31 latest 曾指向 0.5.0，现被 0.5.1 取代）**。**0.3.0 是旧 latest 历史**（0.5.0 之前 latest 指向它）；**旧 beta 0.4.0-preview.2** 仍是历史旧行为；**0.4.0-preview.3 从未发布 npm**，是已并入 0.5.0 的历史预览快照（见下方历史条目）。现在 `@latest`、`@beta` 或直接 `dsh plugin --profile web add dsh-prw` 都得到 0.5.1，**无需 `@beta`**；无代理环境可用国内镜像 `https://registry.npmmirror.com`（安装说明见 README「安装与开始」）。**发布后的文档更正（2c9d79f、61143ab 等，以及 2026-12-31 的本安装/版本状态更正）只在 GitHub，不再 npm 发布**：npm 上的 0.5.0 tarball 已定格，包内 README/PREVIEW/CHANGELOG 为发布时的状态说明（**不包含**这些更新后的文字）；README/描述以 GitHub 最新为准。本次仅改文档/测试，不改业务代码/UI，version 保持 0.5.0。
 - **圆桌规划与成本席（已并入 0.5.0）**：默认 6 固定席（方案席/安全/用户视角/质疑席/任务划分席/成本）+ 任务级自定义席（名称+角度+可选提示词；新增/停用/移除；自定义席排在成本席之前；增删下一轮生效）；开轮快照 `current.seats`/`frozenRounds[].participants`（默认 6 id + 当时已启用自定义 id）；各席只从本席视角发言；**成本席最小可实现动作审查**与硬门槛冻结：质疑席无新成立异议 + `costQuestionsClosed=true` + `minimalEvidenceComplete=true`；记录种类 `proposal|objection|response|revision|note|cost_question|cost_response|minimal_evidence`；侧边栏新增「圆桌」页签（5 页签：项目进度/圆桌/证据池/设置/留言板）；按任务持久化 `roundtable/seats.json`（原子写、损坏 fail-safe、写动作 409 不覆盖）与 Lead 写的 `roundtable/ROUNDTABLE.json`（只读、无写 API）；`GET/POST /api/prw-progress/roundtable-seats`（live PRW 根可写、子会话只读、daily/非 PRW/未知 403、额外 scope 字段忽略、同意门、coded 错误）；`route()` 错误序列化在 `err.code` 存在时附加 `code`（加法）。**未验证**：真实桌面 GUI 重载、含自定义席的真实 Lead 圆桌执行（真实模型会话）未端到端验证；以 Node 假 React/stateful + 规则文本断言验证。
 - **JSON 宽容读取与共享读取器兼容**：新增 `lib/prw-json-compat.mjs`（`stripJsonText`/`parseJsonText`/`readJsonFileCompat`/`describeJsonError`）：容忍 UTF-8 BOM/CRLF/首尾空白，错误只报行列不回显原文（不回显可能含秘密的原始内容）；`prw-progress-api`/`prw-progress`/`prw-auto-advance`/`prw-roundtable-seats`/`prw-free-prw`/`prw-consent`/`prw-board`/`prw-evidence`/`prw-role-identity`/`prw-feedback-upload`/`prw-free-detector`（配置 YAML + catalog/聊天响应）读取同步兼容；坏 JSON/旧 schema/坏字段不丢任务（`warnings`/`degraded` 诊断，不伪造进度）。
 - **展示兼容（只读）**：新增 `lib/prw-display-compat.mjs`（`normalizeStatusFields`/`normalizeBlocks`/`normalizeExecutionNodes`/`deriveViewPercent`/`buildConsistency`/`buildExecutionView`）：status 字段归一、字符串/对象 `blocks` 不丢、旧 `execution-plan` 节点归一、无 plan 不派生假进度、双口径百分比（status 与 plan）并列警示、不改任务文件；`GET /task` 附 `executionView/warnings/degraded`（`execution` 保留）。
