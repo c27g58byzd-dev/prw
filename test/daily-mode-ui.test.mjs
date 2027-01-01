@@ -80,7 +80,7 @@ test("R3 registered slots stay intact and header button hides only for daily-mod
     assert.equal(panel.comp, T.ProgressPanel);
     assert.equal(header.spec.id, "prw-progress-open");
     assert.equal(header.spec.order, 50);
-    assert.equal(header.spec.label, "项目进度");
+    assert.equal(header.spec.label, "PRW", "header slot label is language-neutral; button text/title/aria come from the localized component");
 
     // daily-mode -> null (no usable entry).
     const dailyBtn = header.comp({ sessionId: "s-1", useSessions: useSessionsFor("daily-mode") });

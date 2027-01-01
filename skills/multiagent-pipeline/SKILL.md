@@ -86,6 +86,17 @@ description: "PRW v0.8 自驱精简流程：固定先圆桌规划（不走 PRW�
 - 看门狗 5 分钟是查活点不是 deadline；running 且正常长生成不打断。
 - 写操作限制在任务目录和已授权外部目标；不改无关任务/凭据/共享配置，除非用户明确授权。
 - **项目进度与日志**：任务目录维护 `status.json`（title/stage/percent/current/next/blocks/blockers/updated）和 append-only `PROJECT-LOG.jsonl`（ts+actor+type+message+evidence/data；敏感值脱敏）。Lead/PM 在阶段/任务完成、Review 结果、模型切换、看门狗异常/决策时追加日志。查看：`prw-progress show|log|analyze|render`（`render` 生成 `PROGRESS.html`）。
+- **`status.json` 与双语架构（用户 2026-12-31 23:58 更新；取代“展示字段直接写中文”旧规则）**：原始内表/内置数据一律英文 canonical（默认 6 席名称/角度/描述、stage 枚举、内置标签与错误信息）；英文界面直接读取原始英文，中文界面由转译层（`lib/prw-stage-labels.mjs`、`client.js` 的 `rt.seat.*` 等）生成中文。写 `status.json` 时 `stage` 用英文规范值（`Roundtable planning` / `Plan review` / `Implementation` / `Self-test` / `Artifact review` / `WH verification` / `Lead acceptance` / `Completed` / `Paused` / `Blocked` / `Failed` / `Unknown`）；旧英文 slug（如 `lead-acceptance` / `artifact-review` / `plan-review` / `implementing`）与旧中文 stage 作为别名兼容读取，但新写入以英文规范值为准。`title`/`current`/`next` 等自由文本不机翻，按写入原文显示（可写中文或英文）。见 `templates/status.example.json`（`stage`: `Implementation`）与 `skills/multiagent-pipeline/SKILL.md` §6。
+  ```json
+  {
+    "title": "0.6.0 文档与规则同步",
+    "stage": "Artifact review",
+    "percent": 75,
+    "current": "文档、规则与测试已更新并自测通过",
+    "next": "等待 Review 产物门结论",
+    "updated": "2026-12-31T20:30:00+08:00"
+  }
+  ```
 
 ### 搬家文档 `HANDOFF.md`（跨会话/上下文快满/暂停续接/换机必写）
 目标：**新会话不看聊天记录也能接着干。** 必含：
@@ -97,11 +108,13 @@ description: "PRW v0.8 自驱精简流程：固定先圆桌规划（不走 PRW�
 6. **凭据与登录方式**：服务/账号与角色（owner/collaborator/普通）、登录方式（网页/OAuth/设备码/SSH key/npm 浏览器登录/安全密钥）、凭据存放**位置**（例如 Windows 凭据管理器、`~/.npmrc`、桌面 token 文件路径）、当前是否有效/过期、必须本人做的 2FA/验证码、换机重登步骤、谁可以使用。**只写位置和用法，绝不写密码、token、cookie、私钥、恢复码的实际值。**
 7. 授权状态与硬停条件。凭据文件不得复制进仓库/任务文档或发给无关子代理。
 
+> 0.6.0：上下文达阈值时插件会在安全边界自动生成 `HANDOFF.md`/`HANDOFF.json` 并按规则新建/命名会话；交接与恢复要求见 §15.3（自动搬家不替代手动 `HANDOFF.md` 写作规则）。
+
 ## 7. 模型选择与免费模型检测（2026-12-26 用户定）
 
-> **P2 口径（2026-12-28 冻结；用户 2026-12-29 go）**：旧“每次免费派发前必须重验 / 每次调用前扫描 / 看门狗持续监测免费列表 / 全员免费 / freePrw=true 即全员免费 / 非免费手动 pin 阻止开启”已被下面 P2 规则取代。后端/API/检测/路由观测/规则文本+生产 UI 已实现（0.4.0-preview.3，未发布 npm）；已发布 0.4.0-preview.2 仍为旧行为。
+> **P2 口径（2026-12-28 冻结；用户 2026-12-29 go）**：旧“每次免费派发前必须重验 / 每次调用前扫描 / 看门狗持续监测免费列表 / 全员免费 / freePrw=true 即全员免费 / 非免费手动 pin 阻止开启”已被下面 P2 规则取代。后端/API/检测/路由观测/规则文本+生产 UI 已实现（0.4.0-preview.3 首次落地，已并入 0.5.0 发布；当前已发布 npm latest/beta 为 0.5.1；0.6.0 开发中、未发布 npm）；已发布 0.4.0-preview.2 仍为旧行为（历史）。
 
-**时点（P2，取代旧“每次派发前重验”）**：默认/关闭/空闲/自动推进看门狗零免费扫描、零探测、不设定时；只有用户在 live PRW 根开启免费 PRW 时做一次**完整在线检测**（`DETECTING_FULL`），通过前不授予 verified、不宣称免费。全部 PM/Review/WH 的实际/有效路由已验证免费且无在飞非合格子角色 → `FREE_SILENT`（零扫描、零定时；Lead 收费不计触发）；存在触发型非合格路由（手动付费/默认/未验证/计划失效/观测到实际非合格）→ `DEGRADED_FAST_WATCH`，插件自有本地定时器每 300s 快检（单飞、不补跑、与自动推进开关独立；关闭/取消/退出/重启即停）。自动推进看门狗不扫免费列表。真实观测用 DSH `agent/pre-step`（payload.modelSelection）与 `agent.model.current()`。快检只出 candidate/negative/unknown，不授 verified、不替换手动 pin、不向收费/未知价格模型发推理、不调用付费模型。免费仅对本次运行、仍为默认的 PRW 新派发子代理生效；Lead 不写/不自动切/不保证免费。当前状态（未发布 npm）：P2 后端/API/检测/路由观测/规则文本+生产 UI 已实现（0.4.0-preview.3）；已发布 0.4.0-preview.2 仍为旧行为（旧禁用/旧文案为历史）。
+**时点（P2，取代旧“每次派发前重验”）**：默认/关闭/空闲/自动推进看门狗零免费扫描、零探测、不设定时；只有用户在 live PRW 根开启免费 PRW 时做一次**完整在线检测**（`DETECTING_FULL`），通过前不授予 verified、不宣称免费。全部 PM/Review/WH 的实际/有效路由已验证免费且无在飞非合格子角色 → `FREE_SILENT`（零扫描、零定时；Lead 收费不计触发）；存在触发型非合格路由（手动付费/默认/未验证/计划失效/观测到实际非合格）→ `DEGRADED_FAST_WATCH`，插件自有本地定时器每 300s 快检（单飞、不补跑、与自动推进开关独立；关闭/取消/退出/重启即停）。自动推进看门狗不扫免费列表。真实观测用 DSH `agent/pre-step`（payload.modelSelection）与 `agent.model.current()`。快检只出 candidate/negative/unknown，不授 verified、不替换手动 pin、不向收费/未知价格模型发推理、不调用付费模型。免费仅对本次运行、仍为默认的 PRW 新派发子代理生效；Lead 不写/不自动切/不保证免费。当前状态：P2 后端/API/检测/路由观测/规则文本+生产 UI 已实现（0.4.0-preview.3 首次落地，已并入 0.5.0 发布；当前 npm latest/beta 为 0.5.1；0.6.0 开发中、未发布 npm）；已发布 0.4.0-preview.2 仍为旧行为（旧禁用/旧文案为历史）。
 
 - **扫描**：只读官方/配置的模型目录和可用性（免费规则如输入/输出价格均为 0）；记录时间+08:00、来源、原始快照/哈希、免费模型 ID、上下文/工具/推理/地区/训练限制。扫描本身不用付费模型。
 - **资格**：只有 `当前免费 + 对本次角色/任务类型已验证可用` 才能自动接单；目录免费但没烟测的只是候选，不得直接自动用。无合格模型→走已授权 fallback/付费档，或标 BLOCKED；不得把付费结果冒充免费。
@@ -142,7 +155,7 @@ description: "PRW v0.8 自驱精简流程：固定先圆桌规划（不走 PRW�
 - 初始开启：至少一个仍默认的自动角色必须有合格免费覆盖，否则失败保持 OFF（不悄悄回退付费）；手动非合格 pin 允许共存并立即构成降级；全手动 pin 也仍跑完整检测，失败不入有效态。手动 pin 优先；快检候选永不自动替换手动 pin；手动改选候选或显式重新验证才触发定向完整复验（`pinRevision`/单飞/冷却/去重）；仅仍默认、无手动 pin 的自动角色可在快检候选后由有界冷却/单飞自动排队完整复验，通过后才用于新派发；失败保持降级、不改 pin/不换路由/不付费兜底。
 - 新派发门：free 开启时，自动角色在 DETECTING/VERIFYING/无有效已验证路由（失效/降级）时**阻止新派发**（不回落默认付费、不自动换 pin）；手动 pin 仍按用户选择派发（实时 allowedModels 校验）。已存在/运行中子代理不热换；Lead 由 DSH 原生选择器管理，PRW 不写/不自动切/不保证免费。
 - 诚实告知：FREE_SILENT 期间 provider 可能静默转收费，快检不是计费监控；不承诺绝不转收费。凭据只从现有配置/环境读取，绝不输出/落日志/写 UI；只对当前免费证据成立+allowedModels 允许+≥100B/工具的候选发有界、无敏感内容 smoke；完整检测/快检的中断与迟到结果按 generation/enabled/pinRevision 丢弃。
-- 当前状态（未发布 npm）：P2 后端/API/检测/路由观测/规则文本+生产 UI 已实现（0.4.0-preview.3）；已发布 0.4.0-preview.2 仍为旧行为（旧禁用/旧文案为历史）。
+- 当前状态：P2 后端/API/检测/路由观测/规则文本+生产 UI 已实现（0.4.0-preview.3 首次落地，已并入 0.5.0 发布；当前 npm latest/beta 为 0.5.1；0.6.0 开发中、未发布 npm）；已发布 0.4.0-preview.2 仍为旧行为（旧禁用/旧文案为历史）。
 
 
 ## 8. 圆桌方法
@@ -169,6 +182,8 @@ description: "PRW v0.8 自驱精简流程：固定先圆桌规划（不走 PRW�
 - 已获明确 go 的任务为该任务启动授权，不逐阶段请签。`daily-mode` 不走 PRW、不套此门。当前已获用户明确授权的项目继续执行，不重问。
 - 实际可执行强化：`dsh-prw/lib/prw-intake-gate.mjs` 在 `agent/created`（仅 source=startup）对全新 PRW 根会话以非唤醒 `agent.inject` 附入 gate 提醒（同意门未过不注入；resume/clear/compact 不重复）。
 
+> 0.6.0：新 root 会话先跑会话新鲜度 CLI（§15.1）：fresh（≤9 轮真实用户消息）时**不得建议新开**、按当前会话走澄清→go→圆桌/PRW；not-fresh（≥10）才可按上述旧规则建议新开；unknown 保守、不循环建议。go 门与 1–7 条不变。
+
 ## 11. UI 需求 demo-first（2026-12-28 用户定）
 
 - UI/交互/体验类需求：先做可点击 demo → **停下等 user 看和改** → 在 demo 上反复修改到 user 明确满意 → 才冻结范围进 PM/Review/WH 与写生产代码；demo 迭代阶段不派 PM/Review/WH、不写插件代码。
@@ -188,9 +203,44 @@ description: "PRW v0.8 自驱精简流程：固定先圆桌规划（不走 PRW�
 - 旧条目只按原创建者显式交出的具体 id 交接；不按 title/prompt/target/节奏扫描或猜；普通用户 Schedule（即使在同一 PRW 会话、300 秒、标题含看门狗）一律不动。
 - 自动推进关：停止新巡检/新注入；已注入不撤回；重开不补跑。
 
+> 0.6.0：看门狗与超时自动拉起受峰值/谷值门控（§15.2）；峰值窗口不打断运行中回合、不阻断手动消息；绝不为看门狗或峰值定时调用 `schedule_create`/`schedule_edit` 或自建定时。
+
 ## 14. 对话简报与运行记录（2026-12-28 用户定）
 
 - 阶段通过/未通过/阻塞、Review/WH 结论：只向用户发 1 句简报（结论 + 关键分数/数字 + 入口“设置 → 后台细节 → 运行记录”）；需要用户决策的事项单独点名；不在聊天逐条展开长清单/评分维度/证据。详细报告、评分维度、问题清单、证据写文件，并写一条 run-record 日志：`POST /api/prw-progress/log` 或 `prw-progress log <dir> --actor … --type … --message … --evidence … --data '<json>'`，`data:{kind:"run-record",runType:"阶段门|Review|WH|决策|自检|阶段|开关",result,summary,detail,files:[…]}`（≤8192 字符）。
 - 正常看门狗心跳不进入对话；只写插件状态（$DSH_HOME/prw/auto-advance.json runtime）与节流日志（$DSH_HOME/prw/watchdog-log.jsonl，30 分钟/结果变化）；真正异常才注入内部工作提示 source prw-watchdog（不上报普通用户消息）。
-- 免费 PRW（P2，后端+生产 UI 已实现；0.4.0-preview.3 未发布 npm；已发布 0.4.0-preview.2 仍为旧行为）：默认/关闭零扫描；用户开启一次完整检测；FREE_SILENT 零扫描零定时；仅 DEGRADED 每 300s 快检（candidate/negative/unknown；不授 verified、不替换手动 pin）；手动优先、非合格手动可共存但降级；Lead 不计触发/不保证免费；本次运行有效、重启 OFF；自动推进看门狗不扫免费；自动角色无有效已验证路由时阻止新派发、不付费兜底；FREE_SILENT 下 provider 静默转收费是固有限制；不得宣称全员免费/永久免费。
+- 免费 PRW（P2，后端+生产 UI 已实现；0.4.0-preview.3 首次落地，已并入 0.5.0 发布；当前 npm latest/beta 为 0.5.1；0.6.0 开发中、未发布 npm；已发布 0.4.0-preview.2 仍为旧行为，历史）：默认/关闭零扫描；用户开启一次完整检测；FREE_SILENT 零扫描零定时；仅 DEGRADED 每 300s 快检（candidate/negative/unknown；不授 verified、不替换手动 pin）；手动优先、非合格手动可共存但降级；Lead 不计触发/不保证免费；本次运行有效、重启 OFF；自动推进看门狗不扫免费；自动角色无有效已验证路由时阻止新派发、不付费兜底；FREE_SILENT 下 provider 静默转收费是固有限制；不得宣称全员免费/永久免费。
 - 模型选择（P1）：仅 PM/Review/WH 可手动钉选（内存 per-root、本次运行、重启回默认）；Lead 始终由 DSH 原生选择器管理，PRW 不写/不自动切/不保证免费；默认 = 不传 agentOptions（按 DSH 原生默认/继承，defaultModel 可覆盖），默认≠免费可能收费；手动 pin 保存前/派发前按实时 allowedModels 校验；失效即阻止新派发，不静默改默认。
+
+## 15. 0.6.0 规则（intake 新鲜度 / 峰值谷值错峰 / 上下文达阈值自动搬家）
+
+> 0.6.0 后端已提交；双语精简侧栏已实现于工作树并通过 WH 独立验证（真实桌面走查未做）：f9c32dd（免费 PRW provider 刷新）、121e957（intake 新鲜度）、985f634（峰值/谷值）、1a812cf（上下文搬家）。**0.6.0 开发中，未发布 npm**（当前 npm latest/beta 为 0.5.1）；**已实现 UI：4 页签（留言板 UI 移除、后端保留）、中英双语（单按钮切换，默认内部只读跟随 DSH）、状态标签双语（Host stageLabel）、设置页“自动错峰”复选框（真实 GET/POST peak）与自动上传默认勾选展示**，UI 仍待 WH 独立验证与真实桌面走查；**峰值询问提示条、搬家设置控件、自动切换前端会话仍未实现**，不得对用户宣称已有这些控件；真实桌面端到端未验证。本节只写规则，不改变安全/权限/凭据底线。
+
+### 15.1 会话新鲜度（intake 门，121e957）
+
+- **新 root 会话先运行**：`node bin/prw-session-fresh.mjs <sessionId>`（无参数读 `$DSH_SESSION_ID`；可加 `--json`）。只读、不联网、不读凭据；真实用户消息轮数（不含工具/系统/技能目录/自动注入）≤9 → **fresh**（exit 0），≥10 → **not-fresh**（exit 1）；无数据/读不到 → **unknown**（exit 3）保守；参数错误 exit 2；会话 id 非法 exit 4。退出码约定：0=fresh / 1=not-fresh / 2=usage / 3=unknown / 4=invalid。
+- **fresh**：**不得建议用户新开会话**；按当前会话继续澄清，用户 go 后在当前会话走圆桌→PRW（或按已有授权直接进 PRW）。
+- **not-fresh**：才可按旧规则（§10）建议新开会话（全新项目/换任务时）；新建会话须带上原请求、回答与必要上下文，仍先澄清再等 go。
+- **unknown**（或 CLI 出错）：保守、不循环建议新开；不要因会话长就自动换会话，也不要反复让用户新开。
+- go 门与 §10 的 1–7 条规则不变；daily-mode 不走此门。
+
+### 15.2 峰值 / 谷值错峰（985f634）
+
+- **默认规则**：provider `command-code` + model 前缀 `deepseek/`；时区 Asia/Shanghai；周一–周五 09:00–12:00、14:00–18:00 为**峰值**；其余时间为**谷值**，周末全天谷值。支持自定义规则（跨午夜、异时区）；配置 `$DSH_HOME/prw/peak-hours.json`，**`auto` 默认 false**；坏配置 fail-closed、不覆盖损坏文件，写返回 409 `peak_hours_corrupt`；用户选择/override 按 rootId 存放。
+- **查看**：`node bin/prw-peak.mjs status [--provider <p>] [--model <m>] [--now <ISO>] [--json]`（不联网不读凭据）；也可 `GET /api/prw-progress/peak?sessionId=…`。`choice --root <id> --choice continue_once|continue_window|pause`；`set-auto --root <id> --on|--off`。
+- **auto=false（默认）**：每个峰值窗口首次进入时，看门狗注入一次 `source:{kind:"prw-peak"}`，要求 **Lead 用 `ask_user_question` 问用户三选项**：**暂停到谷值（默认）/ 继续本次 / 本时段继续**。`pause`=静默到谷值自动恢复；`continue_once`=只放行一次（这一次看门狗注入/自动拉起）；`continue_window`=本峰值时段内照常；未回答/不选不得静默当作继续。
+- **auto=true**：看门狗在峰值窗口**静默跳过注入**并记 `peak_pause`（30 分钟节流），谷值自动恢复；**不询问用户**。
+- **不受限**：手动消息与运行中回合不受峰值门控限制（不打断运行中回合、不阻断手动消息）。timeout 自动拉起在峰值且无 override 时记 pending、一次性谷值定时器 + ≤30s 有界重估、谷值/continue 触发 `[PRW 自动拉起]`，保留 3 次/10 分钟限流；running 或看门狗注入取消 pending。
+- **绝不为看门狗调用 `schedule_create`/`schedule_edit` 或自建定时**（§13 不变）；峰值定时器由插件自有（一次性谷值定时器，非 DSH Schedule）。
+- **UI 现状**：设置页“自动错峰”复选框**已实现**（真实 `GET/POST /api/prw-progress/peak` set-auto；默认不勾、无“规划中”、失败显示错误并回滚；待 WH 独立验证与真实桌面走查）；峰值询问提示条/按钮**未实现**（仍属 Phase 2，Lead 仍用 `ask_user_question`）；搬家设置控件、搬家后自动切换前端会话仍未实现。
+
+### 15.3 上下文达阈值自动搬家（1a812cf，后端已提交）
+
+- **触发**：配置 `$DSH_HOME/prw/context-handoff.json`，默认 `{enabled:true, thresholdTokens:1000000, minTokens:64000, maxTokens:2000000}`；`effectiveThreshold = min(thresholdTokens, contextWindow)`，`pressureTokens >= effectiveThreshold` 即达阈值；阈值 64000–2000000；原子写、BOM 容错、坏配置回退默认且不覆盖（写 409）。仅 `prw-lead` live root；安全边界 `agent/turn-stopping` 与 `agent/status idle`（running/工具调用中不触发）；手动 `migrate-now` 需 idle；**每个 root 只成功搬一次**；失败留旧会话并提示、5/10 分钟退避、3 次停手。
+- **HANDOFF 产物**：位置优先绑定任务目录（`status.watchSessionId===rootId`，否则 `<workspace>/.dsh/tasks/handoff-<rootId>/`）；生成 `HANDOFF.md`（0–8 共 9 节：现状+下一步唯一动作、任务与授权、文件总线、证据池、进度/未完成、踩坑/禁走、凭据位置、运行时状态、未验证/风险）+ `HANDOFF.json`；已有文件先归档 `handoff-archive/HANDOFF-<YYYYMMDD-HHmmss>.md|json` 再原子重写；文件总线/证据池含 sha256/bytes/mtime/purpose，敏感/符号链接/越界/超大跳过计数；自由文本脱敏 + 最终守卫（命中即 fail-closed）；凭据只写位置/用途/是否有效/2FA 由本人，**不读值**。
+- **新会话**：`agents.create`（同工作区、`prw-lead`、旧根当前路由，`setup` 中 `agentPresets.mount(...)` 装配）→ `sessionTitle.rename` 规范名 → 持久化 migrated → 新会话 `followup`（source.kind `prw-handoff`，只含 HANDOFF 路径/摘要，<1500 字符）；旧会话保留并获得可见提示（新标题/新会话 id/HANDOFF 路径/“不会自动切换界面”）；失败回滚；持久化成功后 followup 失败保留 migrated/新会话并提示“部分失败”。
+- **命名**：末尾 `YYYYMMDD`/`YYYY-MM-DD` 替换为北京当天 `YYYYMMDD`；无日期追加 `-YYYYMMDD`；空名 `PRW-YYYYMMDD`；冲突（不区分大小写）日期后依次 `a…z`；用尽 `handoff_title_exhausted` 不创建；默认 80 字节 UTF-8 预算截断前缀并保留日期/字母；重名范围=同工作区 live sessions + projcache + migratedRoots + 进程内预占。
+- **API**：`GET /api/prw-progress/handoff?sessionId=`（live PRW root/child 可读，child `writable:false`，daily/非 PRW/未知 403）；`POST {sessionId, action:"set-settings", enabled?, thresholdTokens?}`、`{sessionId, action:"migrate-now"}`（running 409 `handoff_agent_busy`、已搬 409 `handoff_already_migrated`、标题用尽 409 `handoff_title_exhausted`、followup 失败 409 `handoff_followup_failed` 但新会话与 migrated 已保留；`enabled=false` 时手动仍可）。
+- **CLI**：`node bin/prw-context-handoff.mjs status|settings|migrate --root <id> [--dry-run|--write] [--json]`（不联网不读凭据值；退出码 0/1/2；`migrate --dry-run` 只读预览，`--write` 只生成 HANDOFF 文件，不建会话；真实搬家用 API `migrate-now`）。
+- **Lead 交接要求**：搬家后必须告知用户**新会话标题、HANDOFF 路径、界面不会自动切换**（需手动切到新会话）；新会话按 `HANDOFF.md` + 任务文件恢复，继续同一任务与授权，不重开已冻结的圆桌（除非目标/范围/验收改变）；旧会话保留、不要删除。
+- **未做/未验证（必须如实）**：UI 设置控件与搬家后自动切换前端会话未做（Host 无切前端接口；客户端有 `uiWorkspace.openSession`，待后续 UI 任务）；真实 DSH 桌面端到端搬家（真实 1M 压力触发、真实 `agents.create` + preset mount + rename + followup）、真实 provider 网络检测、真实时间到点峰值暂停/恢复长时观察未验证；自动化以 fake ctx 按 DSH 源码签名验证。

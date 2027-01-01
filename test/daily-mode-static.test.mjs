@@ -79,6 +79,16 @@ test("V1 cordis.patch.yml declares exactly two user presets: PRW prw-lead + stan
   assert.ok(!dailyBlock.includes("role: preset-toolkit"));
   // daily skill isolation config.
   assert.ok(dailyBlock.includes("excludedSkills: [official-plugins, personalized-pages, multiagent-pipeline, prw-decision, review]"));
+  // daily-mode article review: references the local article-review skill, does not exclude it and does not
+  // confuse it with the PRW boundary-review skill (review stays excluded as a PRW workflow skill).
+  const dailyExcluded = /excludedSkills: \[([^\]]*)\]/.exec(dailyBlock)?.[1]?.split(",").map((s) => s.trim()) ?? [];
+  assert.ok(!dailyExcluded.includes("article-review"), "daily-mode must not exclude article-review");
+  assert.ok(dailyExcluded.includes("review"), "PRW review skill stays excluded from daily-mode");
+  assert.ok(dailyBlock.includes("article-review"), "daily persona references article-review");
+  assert.ok(dailyBlock.includes("文章校审"), "daily persona mentions 文章校审");
+  assert.ok(dailyBlock.includes("不套 PRW Review"), "daily persona distinguishes article review from PRW Review");
+  assert.ok(dailyBlock.includes("不伪造"), "daily persona forbids fabricating review results");
+  assert.ok(!prwBlock.includes("article-review"), "PRW block must not be touched by the daily article-review addition");
   // persona markers + safety boundary.
   for (const needle of ["DAILY-MODE PERSONA", "日常模式」（daily-mode）", "最短可行步骤", "实际操作验证", "不启用圆桌", "不调用 prw_delegate", "不可逆操作", "管理员权限/UAC/2FA", "2FA/登录由用户本人完成", "不是插件级强沙箱", "不声称真实模型 100% 遵从"]) {
     assert.ok(dailyBlock.includes(needle), `daily persona contains ${needle}`);
@@ -99,7 +109,8 @@ test("V1 cordis.patch.yml declares exactly two user presets: PRW prw-lead + stan
     const newBlock = newLines.join("\n");
     // v2: the PRW persona intentionally gains user-required rules (intake/go, watchdog ownership,
     // demo-first, disclaimer). Everything else must stay identical to the daily baseline except excludedSkills.
-    const NEW_RULE = /^\s+(BRIEF REPORTING \(user rule 2026-12-28\)|INTAKE\/GO GATE \(user rule 2026-12-28\)|WATCHDOG: the PRW watchdog is owned ONLY|UI DEMO-FIRST \(user rule\)|DISCLAIMER \/ COMPLIANCE: this is a development aid|免责声明\/合规（PRW）)/;
+    // 2026-12-31 authorized 0.6.0 rules line (fresh intake / peak-valley gating / context handoff) is the only new PRW persona line added in 0.6.0.
+    const NEW_RULE = /^\s+(BRIEF REPORTING \(user rule 2026-12-28\)|INTAKE\/GO GATE \(user rule 2026-12-28\)|WATCHDOG: the PRW watchdog is owned ONLY|UI DEMO-FIRST \(user rule\)|DISCLAIMER \/ COMPLIANCE: this is a development aid|免责声明\/合规（PRW）|0\.6\.0 RULES \(2026-12-31)/;
     const addedRuleLines = newLines.filter((l) => NEW_RULE.test(l));
     const newWithoutNewRules = newLines.filter((l) => !NEW_RULE.test(l));
     // Normalize the authorized package/repo rename (dsh-prw -> backup name dsh-pjw, new repo -> backup repo) before comparing; everything else must be identical.
@@ -135,6 +146,12 @@ test("V1 daily-mode SKILL.md exists with frontmatter/guidance; PRW three skills 
   for (const needle of ["查证", "最短可行步骤", "实际验证", "简明报告", "安装/卸载/升级", "安全确认", "不可逆操作", "删除数据", "管理员权限/UAC/2FA", "2FA/登录/验证码由用户本人完成", "付费/额度、对外发送/发布", "不是插件强制的安全沙箱", "不声称真实模型 100% 遵从", "不因日常模式豁免", "不绕权限"]) {
     assert.ok(skill.includes(needle), `SKILL.md contains ${needle}`);
   }
+  // daily-mode article review section: local skill reference, v1.2 flow, output name, boundary (advisory,
+  // read-only, no PRW artifacts/delegation/Review confusion) and honest no-skill fallback.
+  for (const needle of ["article-review", "文章校审", "《文章校审规则 v1.2》", "四层评分", "内容准确性 40", "语言规范 30", "格式引用 20", "AI 专项 10", "草稿预审", "单评自检声明", "article-review-<文章名>-<日期>.md", "建议性预审", "不改写原稿", "不伪造", "不建 PRW 产物", "PRW 的 `review` 是守界审查"]) {
+    assert.ok(skill.includes(needle), `SKILL.md contains article-review guidance: ${needle}`);
+  }
+  assert.ok(!/excludedSkills/.test(skill), "SKILL.md does not carry preset config");
   for (const s of ["multiagent-pipeline", "prw-decision", "review"]) {
     assert.ok(fs.existsSync(path.join(REPO, "skills", s, "SKILL.md")), `PRW skill ${s} still exists`);
   }
@@ -169,8 +186,13 @@ test("V1 index.js keeps the pre-existing followup id/role fix and wires the R1 g
     "function sessionPresetOf(state, sessionId)", "function isDailyModeSessionPreset(preset)", "function PrwProgressBody(props)",
     "return h(PrwProgressBody, props);", "'PRW 进度仅用于 PRW 模式。'", "if (isDailyModeSessionPreset(preset)) return null;",
     "免费 PRW", "自定义 Review 规则（本项目）", "打开项目进度侧边栏", "ctx.sidebarRight.openTab('prw-progress')",
-    "id: 'prw:progress'", "kind: 'prw-progress'", "title: () => '项目进度'",
+    "id: 'prw:progress'", "kind: 'prw-progress'", "title: () => makeT(UI_LANG.get().lang)('tab.project')",
+    "sidebar.right.pane.tab.title", "function PaneTitle()",
   ]) assert.ok(client.includes(needle), `client.js contains ${needle}`);
+  // bilingual UI keeps the daily-mode isolation: neutral hint via dictionary key, HeaderButton suppressed only for daily-mode,
+  // and the language-aware sidebar chip title comes from a registered title seat (not the open-time title callback).
+  assert.ok(client.includes("'daily.only'") && client.includes("data-prw-daily-neutral"), "daily-mode neutral hint is localized through the dict");
+  assert.ok(client.includes("ctx.slots.inject('sidebar.right.pane.tab.title', () => ctx.slots.register({ name: 'sidebar.right.pane.tab.title', key: 'prw:progress' }, PaneTitle))"), "live chip title seat registered");
   assert.equal((client.match(/function PrwProgressBody\(/g) ?? []).length, 1);
   assert.ok(client.includes("sessionPresetOf, isDailyModeSessionPreset, ProgressPanel, PrwProgressBody, makeHeaderButton"));
   assert.ok(client.includes("data-prw-consent"), "v2 consent gate markers present");

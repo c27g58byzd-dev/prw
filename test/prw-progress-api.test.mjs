@@ -54,6 +54,27 @@ test("freePrw switch persists boolean and updates timestamp", () => {
   assert.throws(() => setFreePrw(ws, "demo-1", "true"), /enabled must be boolean/);
 });
 
+test("API views attach non-destructive stageLabel (bilingual stage) and keep the original stage", () => {
+  const ws = setup();
+  const p = readTaskProject(ws, "demo-1");
+  assert.equal(p.status.stage, "prw", "legacy/unknown stage stays as written");
+  assert.deepEqual(p.status.stageLabel, { zh: "prw", en: "prw" });
+  const list = listTaskProjects(ws);
+  assert.equal(list[0].stage, "prw");
+  assert.deepEqual(list[0].stageLabel, { zh: "prw", en: "prw" });
+  // a Chinese stage keeps its original wording in zh; English/slug maps to the table zh
+  const dir = path.join(ws, ".dsh", "tasks", "cn-1");
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, "status.json"), JSON.stringify({ title: "中文阶段", stage: "方案评审中", percent: 10 }), "utf8");
+  const cn = readTaskProject(ws, "cn-1");
+  assert.equal(cn.status.stage, "方案评审中");
+  assert.deepEqual(cn.status.stageLabel, { zh: "方案评审中", en: "Plan review" });
+  const dir2 = path.join(ws, ".dsh", "tasks", "slug-1");
+  fs.mkdirSync(dir2, { recursive: true });
+  fs.writeFileSync(path.join(dir2, "status.json"), JSON.stringify({ title: "slug", stage: "lead_acceptance", percent: 20 }), "utf8");
+  assert.deepEqual(readTaskProject(ws, "slug-1").status.stageLabel, { zh: "等待 Lead 验收", en: "Lead acceptance" });
+});
+
 test("custom review rules persist in REVIEW-RULES.md and are returned with project", () => {
   const ws = setup();
   assert.equal(readTaskProject(ws, "demo-1").reviewRules, "");

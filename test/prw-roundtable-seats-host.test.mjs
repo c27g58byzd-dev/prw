@@ -63,9 +63,9 @@ test("GET seats: live PRW root reads defaults (6 fixed, host Lead, limits, missi
   const r = await e.seats();
   assert.equal(r.status, 200); assert.equal(r.body.ok, true);
   assert.equal(r.body.id, "demo"); assert.equal(r.body.rootKey, "sess-root"); assert.equal(r.body.writable, true);
-  assert.equal(r.body.host.name, "Lead"); assert.equal(r.body.host.role, "主持人");
+  assert.equal(r.body.host.name, "Lead"); assert.equal(r.body.host.role, "Host");
   assert.equal(r.body.schemaVersion, 1); assert.equal(r.body.status, "missing"); assert.equal(r.body.error, null);
-  assert.deepEqual(r.body.seats.map((s) => s.name), ["方案席", "安全", "用户视角", "质疑席", "任务划分席", "成本"]);
+  assert.deepEqual(r.body.seats.map((s) => s.name), ["Proposal seat", "Safety", "User perspective", "Challenge seat", "Task-split seat", "Cost"], "Host API returns English canonical default seats");
   for (const s of r.body.seats) {
     assert.equal(s.kind, "default"); assert.equal(s.fixed, true); assert.equal(s.enabled, true); assert.equal(s.removable, false); assert.equal(s.toggleable, false);
     assert.ok(s.angle && s.desc && s.prompt);
@@ -89,9 +89,9 @@ test("POST add/toggle/remove: whitelisted fields, atomic persistence, real view 
   const custom = r.body.seats.find((s) => s.kind === "custom");
   assert.match(custom.id, /^custom-[0-9a-f]{8}$/); assert.equal(custom.name, "法务"); assert.equal(custom.angle, "合规边界");
   assert.equal(custom.fixed, false); assert.equal(custom.toggleable, true); assert.equal(custom.removable, true); assert.equal(custom.enabled, true);
-  assert.ok(custom.prompt.startsWith("只从本席（法务：合规边界）视角"));
-  assert.ok(custom.prompt.includes("不替其他席位权衡") && custom.prompt.includes("按成本席要求提交不可再精简证据"));
-  assert.equal(custom.desc, "自定义席位 · 角度：合规边界");
+  assert.ok(custom.prompt.startsWith("From this seat's perspective (法务: 合规边界)"));
+  assert.ok(custom.prompt.includes("do not trade off other seats") && custom.prompt.includes("non-reducible evidence as required by the Cost seat"));
+  assert.equal(custom.desc, "Custom seat · angle: 合规边界");
   assert.equal(r.body.rootKey, "sess-root");
   const disk = JSON.parse(fs.readFileSync(e.seatsFile, "utf8"));
   assert.equal(disk.schemaVersion, 1); assert.equal(disk.revision, 1); assert.equal(disk.custom.length, 1); assert.equal(disk.custom[0].name, "法务");
@@ -125,7 +125,7 @@ test("POST validation: duplicate/empty/too long/control chars/fixed/not-found/up
   let r = await e.act({ action: "add", name: "法务", angle: "合规" });
   const legal = r.body.seats.find((s) => s.name === "法务").id;
   // duplicate names (existing custom, disabled custom, default name, reserved host name)
-  for (const name of ["法务", "安全", "主持人", "Lead", " lead "]) {
+  for (const name of ["法务", "Safety", "主持人", "Lead", " lead "]) {
     r = await e.act({ action: "add", name, angle: "x" });
     assert.equal(r.status, 409, name); assert.equal(r.body.ok, false); assert.equal(r.body.code, "roundtable_seat_name_taken");
     assert.ok(typeof r.body.error === "string" && r.body.error.length > 0);
@@ -206,7 +206,7 @@ test("corrupt seats.json: GET falls back to defaults with status corrupt; POST 4
   fs.writeFileSync(e.seatsFile, raw, "utf8");
   let r = await e.seats();
   assert.equal(r.status, 200); assert.equal(r.body.ok, true); assert.equal(r.body.status, "corrupt");
-  assert.ok(r.body.error && r.body.error.includes("损坏"));
+  assert.ok(r.body.error && r.body.error.includes("corrupted"));
   assert.equal(r.body.seats.length, 6); assert.equal(r.body.seats.some((s) => s.kind === "custom"), false);
   assert.equal(r.body.counts.active, 6);
   for (const body of [{ action: "add", name: "法务", angle: "合规" }, { action: "remove", seatId: "custom-00000000" }, { action: "toggle", seatId: "custom-00000000", enabled: false }]) {

@@ -2,9 +2,27 @@
 
 > **一句话先说清楚**：PRW（dsh-prw）是装在 DeepSeek Harness 里的插件，给 AI 项目加一道把关流程——先把方向聊清楚、再动手，有人审查、进度看得见、断了能接。它还带一个独立的「日常模式」，装软件、整理文件、写文档这类小事可以直接交给它。模型、API Key 和额度由你的 DSH 提供，插件不含；可能收费，不保证结果。
 
-> **版本区分**：当前仓库/本机 **dsh-prw 0.5.1（已发布于 npm latest 与 beta，2026-12-31）**；上一版 **0.5.0**（2026-12-30 发布 beta；2026-12-31 latest 曾指向 0.5.0）；**0.3.0 是旧 latest 历史**；**旧 beta 0.4.0-preview.2**（已发布 0.4.0-preview.2 仍为旧行为，历史）；0.4.0-preview.3 从未发布 npm。安装不需要 `@beta`（`@latest` 与 `@beta` 均指向 0.5.1）。0.5.0 引入的 P2 免费 PRW、生产 client.js UI 等能力均包含在 0.5.1 中。
+> **版本区分**：当前 **dsh-prw 0.6.0 已发布 npm latest 与 beta（2027-01-01）**，标准安装不需要 `@beta`；**0.5.1 已发布于 npm latest 与 beta（2026-12-31），为上一版历史**，**0.5.0 为更早历史（2026-12-30）**；已发布 0.4.0-preview.2 是旧 beta 历史、**0.4.0-preview.3 从未发布**；0.3.0 是旧 latest 历史。0.6.0 含双语精简侧栏、上下文搬家/峰值错峰后端、自动反馈统一流程、OFM 等动态免费模型扫描、日常模式文章校审、fnOS 适配，并沿用 0.5.x 已发布的 P2 免费 PRW 与生产 client.js UI；已发布包内容以 npm 为准。
 
-## 0.5.1 更新摘要（已发布 npm latest 与 beta，2026-12-31）
+## 0.6.0 更新摘要（已发布 npm latest 与 beta，2027-01-01）
+
+0.6.0 后端已提交（`f9c32dd`/`121e957`/`985f634`/`1a812cf`）；本次在已提交后端之上追加**双语侧栏 + 0.6.0 UI 精简生产化**（`client.js`、`lib/prw-stage-labels.mjs`、Host 字体路由 `GET/HEAD /api/prw-progress/fonts/noto-sans-sc.woff2`、测试与文档）；**0.6.0 已发布于 npm latest 与 beta（2027-01-01），未发布 GitHub release**（仅代码推送至 GitHub main）。以下列已提交的后端事实与本次 UI 事实：
+
+- **intake 会话新鲜度检测（121e957）**：新增 `lib/prw-session-fresh.mjs`、`bin/prw-session-fresh.mjs`：`node bin/prw-session-fresh.mjs <sessionId> [--json]`（无参数读 `$DSH_SESSION_ID`；退出码 0=fresh / 1=not-fresh / 2=usage / 3=unknown / 4=invalid；真实用户消息轮数 ≤9 为 fresh，≥10 为 not-fresh，无数据为 unknown 保守）。`lib/prw-intake-gate.mjs` 的 `INTAKE_GATE_PROMPT` 增加规则：新 root 会话先运行该 CLI，fresh 时不得建议新开、按当前会话走澄清→go→圆桌/PRW，not-fresh 才可按旧规则建议新开，unknown 保守不循环建议；保留 go 门与 1–7 条。测试 `test/prw-session-fresh.test.mjs` 9 个 + intake 4 个。
+- **峰值/谷值错峰（985f634）**：新增 `lib/prw-peak-hours.mjs`（默认规则 command-code + `deepseek/` 前缀，Asia/Shanghai 周一–周五 09:00–12:00、14:00–18:00 为峰值，其余时间与周末全天为谷值；支持自定义规则/跨午夜/异时区；配置 `$DSH_HOME/prw/peak-hours.json`，`auto` 默认 false；坏配置 fail-closed 不覆盖，写返回 409 `peak_hours_corrupt`；override 按 rootId；导出 `evaluatePeak/isPeakAt/nextTransition/resolvePeakForAgent/viewPeakStatus/peakAskPrompt` 等）。`lib/prw-auto-advance.mjs` 看门狗峰值门控：auto=true 时静默跳过注入并记 `peak_pause`（30 分钟节流）；非自动模式每个峰值窗口首次注入一次 `source:{kind:"prw-peak"}`，要求 Lead 用 `ask_user_question` 问三选项（暂停到谷值（默认）/继续本次/本时段继续）；`continue_window` 期间照常、`continue_once` 只放行一次、`pause` 静默、谷值自动恢复。`index.js`：timeout auto-resume 峰值无 override 记 pending、一次性谷值定时器 + ≤30s 有界重估、谷值/continue 触发 `[PRW 自动拉起]`、保留 3 次/10 分钟限流、running 或看门狗注入取消 pending、不打断运行中回合、不阻断手动消息；`lib/prw-auto-resume.mjs` 未改。API：`GET /api/prw-progress/peak?sessionId=…`；`POST /api/prw-progress/peak`：`{sessionId,action:"set-auto",auto:boolean}`、`{sessionId,action:"choice",choice:"continue_once"|"continue_window"|"pause"}`（仅 live PRW root；子会话/daily/未知 403；非峰值 choice 400 `peak_not_in_window`；坏配置 409）。CLI：`bin/prw-peak.mjs status|choice|set-auto`（可带 `--provider/--model/--now/--json`；`choice --root <id> --choice …`；`set-auto --root <id> --on|--off`；不联网不读凭据）。测试 `test/prw-peak-hours.test.mjs` 21 个。**UI**：设置页“自动错峰”复选框已真实接线（`GET/POST /api/prw-progress/peak` set-auto，默认不勾、无“规划中”、失败显示错误并回滚）；**峰值询问提示条/按钮仍属 Phase 2**（Lead 仍用 `ask_user_question`）。
+- **上下文达阈值自动搬家（1a812cf，后端）**：新增 `lib/prw-context-handoff.mjs`、`bin/prw-context-handoff.mjs`、`test/prw-context-handoff.test.mjs`（32 tests），`index.js` 新增 `installContextHandoff` 与 `GET/POST /api/prw-progress/handoff`。配置 `$DSH_HOME/prw/context-handoff.json` 默认 `{enabled:true, thresholdTokens:1000000, minTokens:64000, maxTokens:2000000}`，原子写、BOM 容错、坏配置回退默认且不覆盖（写 409）；`effectiveThreshold = min(thresholdTokens, contextWindow)`，`pressureTokens >= effectiveThreshold` 触发；仅 `prw-lead` live root；安全边界 `agent/turn-stopping` 与 `agent/status idle`（running/工具调用中不触发）；手动 `migrate-now` 需 idle；每个 root 只成功搬一次；失败留旧会话并提示、5/10 分钟退避、3 次停手。HANDOFF 位置优先绑定任务目录（`status.watchSessionId===rootId`，否则 `<workspace>/.dsh/tasks/handoff-<rootId>/`），写 `HANDOFF.md`（0–8 共 9 节：现状+下一步唯一动作、任务与授权、文件总线、证据池、进度/未完成、踩坑/禁走、凭据位置、运行时状态、未验证/风险）+ `HANDOFF.json`；已有文件先归档 `handoff-archive/HANDOFF-<YYYYMMDD-HHmmss>.md|json` 再原子重写；文件总线/证据池含 sha256/bytes/mtime/purpose，敏感/符号链接/越界/超大跳过计数；自由文本脱敏 + 最终守卫（命中即 fail-closed）；凭据只写位置/用途/是否有效/2FA 本人，不读值。新会话 `agents.create({meta:{cwd:旧工作区, agentPreset:"prw-lead"}, agentOptions:{provider,model:旧根当前路由}, setup: agentPresets.mount(...)})` → `sessionTitle.rename(新会话, 规范名)` → 持久化 migrated → 新会话 `followup`（source.kind `prw-handoff`，只含路径/摘要，<1500 字符）→ best-effort；旧会话收到可见提示（新标题/新会话 id/HANDOFF 路径/“不会自动切换界面”）；失败回滚；持久化成功后 followup 失败保留 migrated/新会话并给旧会话“部分失败”提示。命名 `deriveMigratedTitle(oldTitle, today, existingTitles, opts)`：末尾 `YYYYMMDD`/`YYYY-MM-DD` 替换为北京当天 `YYYYMMDD`；无日期追加 `-YYYYMMDD`；空名 `PRW-YYYYMMDD`；冲突（不区分大小写）日期后依次 a…z；用尽 `handoff_title_exhausted` 不创建；默认 80 字节 UTF-8 预算截断前缀并保留日期/字母；重名范围 = 同工作区 live sessions + projcache + migratedRoots + 进程内预占。API：`GET /api/prw-progress/handoff?sessionId=`（live PRW root/child 可读，child `writable:false`，daily/非 PRW/未知 403）；`POST {sessionId, action:"set-settings", enabled?, thresholdTokens?}`、`{sessionId, action:"migrate-now"}`（running 409 `handoff_agent_busy`、已搬 409 `handoff_already_migrated`、标题用尽 409 `handoff_title_exhausted`、followup 失败 409 `handoff_followup_failed` 但新会话与 migrated 已保留；`enabled=false` 时手动仍可）。CLI：`node bin/prw-context-handoff.mjs status|settings|migrate --root <id> [--dry-run|--write] [--json]`（不联网不读凭据值；退出码 0/1/2）。
+- **自动反馈统一流程（GitHub + 本地，本次）**：新增只读聚合库 `lib/prw-feedback-triage.mjs`、CLI `bin/prw-feedback-triage.mjs`、单测 `test/prw-feedback-triage.test.mjs` 与机制文档 [docs/AUTO-FEEDBACK-LOOP.md](docs/AUTO-FEEDBACK-LOOP.md)。canonical 反馈仓库为 `c27g58byzd-dev/prw`（旧仓 `scrwzk2bzc-a11y/prw` 历史弃用、不查询不写入）；周报把 GitHub `auto-feedback` issues 元数据与本地 `$DSH_HOME/prw/auto-feedback.json` 全部 records 按 fingerprint 合并为统一指纹表（含 `local_only_failed` 等分类、旧版本/重复标记、旧 issue 候选提示与本地失败重试候选）。工具**只读**：仅发 GET、不评论/不关闭/不打标签、不自动重试上传、不改本地 state、不读 draftFile、不输出 body 自由文本、不打印 token；旧 issue 处置与本地补传/重试均需用户明确批准；可选自动关闭默认关闭未实现。CLI：`node bin/prw-feedback-triage.mjs --out <file>`（退出码 0 报告生成 / 2 参数错误 / 1 写出失败）。0.6.0 已发布于 npm latest 与 beta（2027-01-01）。
+- **日常模式接入文章校审（3a90a98，本次）**：`skills/daily-mode/SKILL.md` 与 daily persona 增加文章校审指引：用户要求校审文章/稿件/文案/引用文本时加载本机 `article-review` 技能（《文章校审规则 v1.2》：草稿预审默认、四层评分 40/30/20/10、分值恢复路径、单评自检声明、四类问题、≥2 分歧标注，报告 `article-review-<文章名>-<日期>.md`）；建议性预审、只读不改原稿、不套 PRW Review、不建 PRW 产物；不打包该技能，不可用时如实说明不伪造。
+- **免费 PRW provider 列表刷新（f9c32dd）**：免费 PRW 开启/再次启用/revalidate 时清 `envCache` 重读 provider；`index.js` 用 `getProviderEnv` live 回调读 profile YAML；profile `allowedModels` 已追加 command-code 4 个免费模型（重启后生效；真实 provider 网络调用未重测）。
+- **免费 PRW 扫描动态插件 provider（OFM 等，本次）**：新增 `lib/prw-free-dynamic.mjs`（DSH `ctx.llm` 只读 `listProviders()/listModels()` 发现运行时注册 provider，静态+动态去重、enable/再次 enable/revalidate/快检每次刷新、不可用降级 `dynamic_unavailable`；OFM 免费证据只读 `$DSH_HOME/our-free-model/` 公开目录/设置/availability 白名单字段；固定门顺序 免费证据→参数证据（≥100B，仅 2 个有公开目录来源）→文字/工具→实时 `allowedModels`→OFM availability 预检→有界动态 smoke；`appendAllowedModelsToProfile` 只接受带完整资格证明的条目并备份/哈希/继承权限）接入 `index.js`/`lib/prw-free-prw.mjs`/`lib/prw-free-detector.mjs`；新增 `test/prw-free-dynamic-ofm.test.mjs`（26 tests）与 [docs/FREE-PRW-DYNAMIC-PROVIDERS.md](docs/FREE-PRW-DYNAMIC-PROVIDERS.md)。**本机只读筛选结果：OFM 11 个模型 0 个合格（9 个 `params_unknown_or_lt_100b`，2 个 `not_in_allowed_models`），未修改 profile/`allowedModels`，未执行真实推理 smoke（门链在 allowedModels/参数门停止；当前观测 `lane.state=quota`）；不保证长期免费/不保证可用，详见文档。** 0.6.0 已发布于 npm latest 与 beta（2027-01-01）。
+- **`status.json` 与双语架构（用户 2026-12-31 23:58 更新；取代“展示字段直接写中文”旧规则）**：原始内表/内置数据一律英文 canonical（默认 6 席名称/角度/描述、stage 枚举、内置标签与错误信息）；英文界面直接读取原始英文，中文界面由转译层（`lib/prw-stage-labels.mjs`、`client.js` 的 `rt.seat.*` 等）生成中文。写 `status.json` 时 `stage` 用英文规范值（`Roundtable planning` / `Plan review` / `Implementation` / `Self-test` / `Artifact review` / `WH verification` / `Lead acceptance` / `Completed` / `Paused` / `Blocked` / `Failed` / `Unknown`）；旧英文 slug（如 `lead-acceptance` / `artifact-review` / `plan-review` / `implementing`）与旧中文 stage 作为别名兼容读取，但新写入以英文规范值为准。`title`/`current`/`next` 等自由文本不机翻，按写入原文显示（可写中文或英文）。见 `templates/status.example.json`（`stage`: `Implementation`）与 `skills/multiagent-pipeline/SKILL.md` §6。
+- **双语侧栏 + 0.6.0 UI 精简生产化（本次，`client.js`）**：状态标签双语静态表 `lib/prw-stage-labels.mjs`（12 条 `{key,zh,en,aliases}`；Host 项目视图附加非破坏 `status.stageLabel:{zh,en}`，原 `stage` 不变；中文输入中文界面保留原中文，英文/slug 归表内中文，未知原样，不翻译自由文本）；`client.js` 全量 zh/en 字典与英文术语（React `h()`+`t()`）；**语言单按钮切换**（中文界面按钮显示 `EN`，English 界面显示 `中文`；默认未手动选择时内部只读跟随 DSH 语言（`ctx.locale.getSnapshot().active`/订阅，回退 `document.documentElement.lang`，不可得回退中文），失败/非 zh/en 回退中文；手动选择持久化 `dsh-prw.ui-prefs.v1.langPref=zh|en`）；**侧栏 UI 精简**：`4 页签`（项目进度/圆桌/证据池/设置，`留言板移除`、后端 board API/数据保留；旧 `defaultTab:board` 迁移为 `project`）、`联系方式进设置`底部、自动上传反馈默认勾选展示、免费 PRW 单一入口（唯一 `data-prw-free-switch` 复选框，删独立区块标题/开启按钮/取消关闭按钮，保留只读状态折叠、candidates/adopt/仅启用时显示的重新验证）、模型选择 Lead 行精简、`自动错峰`复选框真实接线 `GET/POST /api/prw-progress/peak`（默认不勾、无“规划中”、失败显示错误并回滚）、删除英文原文折叠/关键词提示（`stage` 用 Host `stageLabel[lang]`，缺失回退原 stage；其余自由文本原样显示）；**强力去啰嗦**：可见层只留区块标题 + 控件行 + 短状态 + 至多一句短提示，规则解释/长说明/看门狗/上传细节/同意门说明收进默认折叠的“查看说明 ▸”与“规则与安全说明”，免责声明保留短可见行 + 可展开完整条款（含 D1“依法不得排除或限制的责任…不受影响”句；中文显示本机记录条款原文，English 折叠内完整英文合规文本 + 本机记录条款原文），联系与社区只留群号 + 常显二维码（120px 白底圆角带留白，不折叠）与短说明“扫码加入 · 自愿加入 · 群里勿发 Token、密码、API Key” + 说明折叠；UI 免责声明（折叠内）扩展参考 OSS/Apache/MIT 的 AS IS/无默示保证/间接损失责任限制与通用 AI 开发工具条款（AI 输出可能不准确需自行复核、第三方模型/API 按其条款与计费规则、用户负责数据备份/密钥/访问控制/使用合规），D1 句保留；DISCLAIMER.md/terms/consent 版本与 hash 未改；**选中文字修复**：注入 `[data-prw-root]::selection/[data-prw-root] ::selection` 与 `::-moz-selection` 高对比（背景 `#2563eb`、文字 `#ffffff`、`-webkit-text-fill-color`，对比度约 5.2:1）并显式 `user-select:text`；**严格字号层级**：`FS` 常量 panel 18 > page 16 > section 15 > card 14 > sub 13 > item 12.5 > body 12 > small 11.5 > meta 11 > micro 10.5 > badge 10（父级严格大于子级，正文 ≥12px、meta ≥11px、badge ≥10px；设置/项目阶段-分组-任务/证据池/圆桌层级有测试）；窄侧栏长英文换行（flexWrap/wordBreak/overflowWrap/minWidth 0）。
+- **字体（本次，唯一字体来源）**：界面字体 Noto Sans SC（SIL Open Font License 1.1，免费可商用，版权归 Adobe/Google；许可证全文见 `assets/fonts/OFL.txt`）；`assets/fonts/NotoSansSC-VF.woff2`（7,783,644 字节，variable 100–900）随插件打包，`package.json.files` 已加 `assets`；Host 新增公开只读路由 `GET/HEAD /api/prw-progress/fonts/noto-sans-sc.woff2`（相对插件根定位、`font/woff2`、`public, max-age=31536000, immutable`、`Content-Length`、无需同意门、非 GET/HEAD 405、跨源 403、缺失 404、无路径参数）；`client.js` 注入 `@font-face`（`font-display: swap`）并对 `[data-prw-root]` 及按钮/输入/下拉/textarea/summary/option/code/pre 统一 `font-family: "Noto Sans SC", "Source Han Sans SC", "Noto Sans CJK SC", sans-serif`，无外部字体 CDN/网络请求、无专有系统字体名；真实浏览器加载字体尚未人工走查（静态/路由/字节测试证明）。
+- **未包含 / 未做（0.6.0，仅 Phase 2，如实）**：峰值询问提示条/按钮（Lead 仍用 `ask_user_question`）、搬家设置控件、搬家后自动切换前端会话（Host 无切前端接口）。`status.json` 的 `stage` 新写入用英文规范值（旧英文 slug 与旧中文 stage 作为别名兼容显示）。**真实端到端 / 桌面走查未验证**：真实 DSH 桌面端到端搬家（真实 1M 压力触发、真实 `agents.create` + preset mount + rename + followup）、真实 provider 网络检测、真实时间到点峰值暂停/恢复长时观察、真实桌面侧栏逐项点击与字体视觉走查；自动化以 fake ctx/fake React 按 DSH 源码签名与渲染测试验证（未在真实 DSH 桌面逐项点击）。`execution-plan` 仍为 PM-24 未跟踪占位文件（未提交、未纳入 0.6.0）；日常模式自动推进、`progress-table` 钩子仍未实现。**0.6.0 已发布于 npm latest 与 beta（2027-01-01），未发布 GitHub release**；tarball shasum 以 `npm view dsh-prw@0.6.0 dist.shasum` 为准（不在此写死）。
+
+**文档与规则同步状态（0.6.0）**：`README.md`、`PREVIEW.md`、`CHANGELOG.md`、`skills/multiagent-pipeline/SKILL.md`、`skills/prw-decision/SKILL.md`、`lib/prw-roles/lead.mjs`、`cordis.patch.yml`（PRW persona）、`docs/ARCHITECTURE.md`、`docs/ONE-PAGE.md`、`docs/SIDEBAR-V2.md` 与两份 `docs/*.html` 状态提示、6 个既有测试文件（含 `test/daily-mode-static.test.mjs` 的 PRW 块差异守卫允许清单更新）与新增 `test/prw-v060-docs-rules.test.mjs`、`templates/status.example.json` 已同步 0.6.0；仓库外全局 `~/.dsh/AGENTS.md`、全局 skills 与 profile persona 由 Lead 另行同步（不在本版本仓库范围）。
+
+## 0.5.1 历史摘要（已发布 npm latest 与 beta，2026-12-31；0.6.0 发布前为 latest）
 
 - 大白话简介/插件市场描述替换（去术语墙，用户可见一目了然）；中英文 locale 与 package description 已同步（候选 A）。
 - 无代理/国内镜像安装与 latest/beta 说明（见下方「安装与开始」）；0.5.1 的 shasum 以 `npm view dsh-prw@0.5.1 dist.shasum` 或镜像页面为准。
@@ -23,11 +41,11 @@
 - **模型目录动态扫描**：免费检测遍历 profile 中**所有已配置 provider**（不再只认固定 4 个）；已知 provider 保留默认端点/配置 baseURL 覆盖；通用 provider 仅显式零价价格字段（两侧严格 0）+ 明确工具证据，缺失/非法 fail-closed；每个已配置 provider 结果均列出；严格价格解析拒绝 bool/空数组/空白；NVIDIA 仍以 Free Endpoint 徽章为证据。本机 profile 的 `allowedModels` 已补入当前默认路由 `vercel-ai-gateway/deepseek/deepseek-v4.1-flash`（配置侧变更，需重载生效）。
 - **许可证**：当前仓库/0.5.0 采用 **MIT + No Capture License (MITNC-1.1)**（源码可用，非 OSI 开源；`package.json` license 为 `SEE LICENSE IN LICENSE`）；已发布旧版本（0.4.0-preview.2 及更早）仍按当时随包的 MIT 许可。
 
-**0.5.0 未实现边界（同样适用于 0.5.1；路线图/待办，不属本版本）**：上下文耗尽自动搬家（跨上下文自动迁移/续跑）**未实现**；日常模式自动推进**未实现**（daily-mode 不运行 PRW 看门狗/自动推进）；`progress-table` 钩子**未实现**（仓库无该钩子）；`execution-plan` 模块属 PM-24 的未跟踪占位文件，未提交、未纳入 0.5.0/0.5.1。
+**0.5.0 未实现边界（历史口径；0.6.0 更新见上）**：上下文达阈值自动搬家在 0.5.x **未实现**，0.6.0 已落地**后端**（`lib/prw-context-handoff.mjs`、CLI、API；UI 控件/自动切换前端会话与真实桌面 E2E 未做）；日常模式自动推进**仍未实现**（daily-mode 不运行 PRW 看门狗/自动推进）；`progress-table` 钩子**仍未实现**（仓库无该钩子）；`execution-plan` 模块仍属 PM-24 的未跟踪占位文件，未提交、未纳入 0.5.0/0.5.1/0.6.0。
 
-**文档同步状态**：`docs/ARCHITECTURE.md`、`docs/ARCHITECTURE.html`、`docs/ONE-PAGE.md`、`docs/ONE-PAGE.html`、`docs/SIDEBAR-V2.md` 的 0.5.0 当前口径（接口/兼容策略/契约 v2.5）为后续文档同步项，本次未改，仍保留 0.4.0-preview.3 历史描述（preview.3 从未发布，内容已并入 0.5.0）；skills/角色 prompt/cordis/全局规则同样未在本轮同步。
+**文档同步状态**：0.5.x 时 `docs/ARCHITECTURE.md`、`docs/ARCHITECTURE.html`、`docs/ONE-PAGE.md`、`docs/ONE-PAGE.html`、`docs/SIDEBAR-V2.md`、skills/角色 prompt/cordis 未同步到 0.5.0；**0.6.0 已同步**：docs 三份 md 与两份 html 顶部/新增 0.6.0 现状块，skill（§15 新规则 + P2 状态修正）、Lead prompt、cordis persona、README/PREVIEW/CHANGELOG 与测试断言均已更新；仓库外全局 AGENTS/skills/profile persona 由 Lead 另同步。
 
-> **历史说明**：下文标注 0.4.0-preview.3 的段落（圆桌席位、P2 更正/口径、侧边栏）是该未发布预览快照当时的历史记录，已被本文件顶部的 0.5.0 口径取代；历史版本记录保留不改写。
+> **历史说明**：下文标注 0.4.0-preview.3 的段落（圆桌席位、P2 更正/口径、侧边栏）是该未发布预览快照当时的历史记录，已被本文件顶部的 0.6.0 口径取代；历史版本记录保留不改写。
 
 
 > 流程名：**PRW**（Project Review Workflow）；执行层审查角色叫 **Review**。npm 包名 `dsh-prw` 与仓库 slug `dsh-prw` 是已发布/已提交市场的稳定技术标识，继续保留以避免安装链接、Issue 和市场收录断掉；面向用户的流程、角色、文档、按钮和 CLI 均用 PRW 命名。
@@ -54,7 +72,7 @@ QQ 群号：**799310080**（自愿加入；手机 QQ 扫码或搜索群号即可
 4. **自驱 + 防卡**：授权范围内不问用户；默认 **300 秒**看门狗（只查空转/停转/漂移，异常直报 Lead，正常静默）；无人值守写 `RUNBOOK.md` 并自动续跑；阻塞先自查同工作区（包括其他会话留下的成功证据）；只有外部登录/2FA、付费/额度、凭据交接、对外发布、越权/不可逆、改目标等硬停才找用户。
 5. **搬家文档**：跨会话、上下文快满、交接/换机时必须有 `HANDOFF.md`（目标/边界/验收、完成与未完成、下一步唯一动作、现场路径、坑、子代理/schedule 状态、**凭据与登录方式**）。凭据只写账号、登录方法、存放位置、有效性、2FA 本人动作和换机重登；**绝不写密码、token、cookie、私钥或恢复码的实际值**。
 
-> **P2 更正（2026-12-29，覆盖本文旧免费描述）**：仓库 0.4.0-preview.3 已实现免费 PRW P2 后端/API/检测/路由观测/规则文本与**生产 client.js UI（已同步用户确认的 demo rev.13，未发布 npm；已发布 0.4.0-preview.2 仍为旧行为）**：开启时一次完整检测；FREE_SILENT 零扫描零定时；仅 DEGRADED 每 300s 快检（candidate/negative/unknown，不授 verified、不替换手动 pin）；默认/关闭零扫描；手动优先、Lead 不计触发/不保证免费；自动角色无有效已验证路由时阻止新派发、不付费兜底；FREE_SILENT 下 provider 静默转收费是固有限制。详见 PREVIEW.md、skills/multiagent-pipeline §7/§14。
+> **P2 更正（2026-12-29，历史快照；P2 已随 0.5.0 发布，0.6.0 已发布于 npm latest/beta（2027-01-01）；0.5.1 为上一版历史）**：仓库 0.4.0-preview.3 首次实现免费 PRW P2 后端/API/检测/路由观测/规则文本与**生产 client.js UI（已同步用户确认的 demo rev.13；preview.3 未发布 npm，已并入 0.5.0 发布；已发布 0.4.0-preview.2 仍为旧行为，历史）**：开启时一次完整检测；FREE_SILENT 零扫描零定时；仅 DEGRADED 每 300s 快检（candidate/negative/unknown，不授 verified、不替换手动 pin）；默认/关闭零扫描；手动优先、Lead 不计触发/不保证免费；自动角色无有效已验证路由时阻止新派发、不付费兜底；FREE_SILENT 下 provider 静默转收费是固有限制。详见 PREVIEW.md、skills/multiagent-pipeline §7/§14。
 
 > **P2 口径**：自动推进看门狗不扫描/不监测免费模型列表（仅插件自有绑定任务 300 秒巡检 + 超时内部拉起）；免费降级快检是免费 PRW 自己的独立策略定时器（仅 DEGRADED、每 300s、与自动推进开关无关），默认/关闭零扫描。
 > **圆桌新增：任务划分席（Task-Split）**：提出**任务树**和每层执行形态（并行/脉动/串行）；**优先并行、尽量多进程**，串行/脉动必须写原因。大任务可并行，每个大任务内部还可继续并行/脉动/串行；叶节点规模不得超过当前免费模型已验证最大规模（有证据/账本，无证据先最小块试）。写范围冲突的并行块不允许。输出 `TASK-SPLIT.md`。
@@ -69,7 +87,9 @@ QQ 群号：**799310080**（自愿加入；手机 QQ 扫码或搜索群号即可
 - **监控层（300 秒看门狗）**：检查是否空转、停转、漂移；有异常直接向 Lead 汇报，无异常静默。
 - **两条临时线，用完就弃**：圆桌线由 Lead 主持，产出 PLAN-FROZEN.md 后圆桌各席视角立即解散；PRW 线只用冻结案启动，交付/放弃后解散；两线不共用角色/上下文。
 
-## 圆桌席位（0.4.0-preview.3，未发布 npm）
+## 圆桌席位（0.5.0 起已发布；0.6.0 沿用）
+
+> 以下细则为 0.4.0-preview.3 首次落地时口径（preview.3 已并入 0.5.0 发布）；0.6.0 已发布于 npm latest/beta（2027-01-01），0.5.1 为上一版历史，圆桌席位逻辑未改。
 
 - **默认 6 固定席**：方案席（方案提供者）、安全、用户视角、质疑席、任务划分席、**成本**（压轴，做最小可实现动作审查）——全部固定参与，**不可移除/停用/改名/移动**（UI 复选框锁定、无移除按钮；写 API 对默认席的 toggle/remove 一律 400 `roundtable_seat_fixed`）。**主持人由 Lead 兼任并显示**（不是默认席位、不占席、不替代方案席起草、不负责挑错）。
 - **自定义席位**：名称* + 角度/关注点* + 可选提示词（名称≤30 / 角度≤80 / 提示词≤600 字，屏蔽控制字符，重名/保留名拒绝，最多 12 席）；先共用当前模型，只改角度/提示词；可新增/停用（启用）/移除；增删在**下一轮生效**、不打断当前圆桌。API 只支持 `add` / `toggle` / `remove`（无改名/改角度端点）。自定义提示词从属于规则、默认 6 席职责与安全底线，不得替代默认席或授予执行/派发权限。
@@ -78,6 +98,35 @@ QQ 群号：**799310080**（自愿加入；手机 QQ 扫码或搜索群号即可
 - **Host API**：`GET /api/prw-progress/roundtable-seats?sessionId=&id=`（live PRW 根或子会话可读，子会话 `writable:false`；daily/非 PRW/未知 403 `roundtable_seats_scope_unavailable`；未知任务 404 `roundtable_seats_task_unavailable`）；`POST /api/prw-progress/roundtable-seats {sessionId,id,action:"add"|"toggle"|"remove",...}`（仅 live PRW 根可写：`resolveLiveRoot` 且 `!isChild && rootId===sessionId`；只读白名单字段，额外 scope 字段忽略；同意门未过 403 `consent_required`）。错误码：`roundtable_seat_invalid`(400)、`roundtable_seat_action_invalid`(400)、`roundtable_seat_fixed`(400)、`roundtable_seat_name_taken`(409)、`roundtable_seats_limit`(409)、`roundtable_seat_not_found`(404)、`roundtable_seats_corrupt`(409)。`route()` 的错误序列化做加法修复：`err.code` 存在时 JSON 附加 `code`（既有 `/models`、`/free-prw` 的 coded 4xx 现在也带 code；未挂 code 的错误响应不变）。
 - **圆桌流程与多子代理**：Lead 做圆桌时读任务席位配置并写 `ROUNDTABLE.json`（规则已同步到 `skills/multiagent-pipeline`、`skills/prw-decision`、Lead 角色 prompt、`cordis.patch.yml` persona、README 与全局 AGENTS/skills）；各席是 Lead 组织的席位视角并如实记录，不新增派发工具/后门；若用现有受控能力取独立子代理意见须在记录如实标注。执行角色 PM/Review/WH 不进圆桌默认席位；圆桌不执行。**含自定义席的真实 Lead 圆桌执行（真实模型会话）未端到端验证**；已做的是规则文本/prompt/cordis 断言 + Node 假 React/stateful 测试（demo 本身有 headless Edge CDP 23/23（demo rev.4）；生产 UI 未做 headless CDP，也未在真实桌面 DSH GUI 重载验证，需重载插件后由用户/Lead 确认）。
 - **测试**：`test/prw-roundtable-seats.test.mjs`（unit：6 席固定/校验/增删停/原子写/损坏 fail-safe/快照语义/ROUNDTABLE 读取）、`prw-roundtable-seats-host.test.mjs`（Host API/作用域/同意门/额外字段忽略/快照不被配置改写/route code 加法修复）、`prw-roundtable-ui.test.mjs`（假 React 渲染：固定席锁定、主持 Lead、自定义增删停、真实记录/无假数据/损坏/只读/无旧称呼）、`prw-roundtable-stateful.test.mjs`（hooks + mock fetch：GET/POST 真实 body、客户端校验、服务端 409 不乐观、轮询不冲表单、损坏/只读）、`prw-roundtable-docs.test.mjs`（版本/现行文档/规则/全局/旧术语扫描/ demo 哈希）；旧 `prw-sidebar-v2-{ui,stateful}`、`prw-g1-instructions`、`daily-mode-static` 断言同步 5 页签/新文案。
+
+## 0.6.0 新增命令、接口与字体路由速查（后端已提交；UI 已接入自动错峰/字体等，见上）
+
+> 列出 0.6.0 后端入口、字体同源路由与 UI 现状；UI 已接入自动错峰复选框、双语单按钮与字体，峰值提示条/搬家设置控件/自动切换会话仍属 Phase 2，详见上方「0.6.0 更新摘要」。不联网、不读取凭据值。
+
+```sh
+# 会话新鲜度（intake 门）：无参数读 $DSH_SESSION_ID；退出码 0=fresh / 1=not-fresh / 2=usage / 3=unknown / 4=invalid
+node bin/prw-session-fresh.mjs <sessionId> [--json]
+
+# 峰值/谷值（不联网不读凭据）；status 可带 --provider/--model/--now/--json
+node bin/prw-peak.mjs status
+node bin/prw-peak.mjs choice --root <rootId> --choice continue_once|continue_window|pause
+node bin/prw-peak.mjs set-auto --root <rootId> --on|--off
+
+# 上下文搬家（status 可省略 --root；settings 可带 --enabled on|off --threshold <n>；migrate 需 --root <id> 且 --dry-run 或 --write；退出码 0/1/2）
+node bin/prw-context-handoff.mjs status [--root <id>] [--json]
+node bin/prw-context-handoff.mjs settings --root <id> [--enabled on|off] [--threshold <n>] [--json]
+node bin/prw-context-handoff.mjs migrate --root <id> --dry-run|--write [--workspace <dir>] [--title <text>] [--json]
+
+# 自动反馈统一只读周报（GitHub + 本地；只读 GET、不改 state；退出码 0 报告生成 / 2 参数错误 / 1 写出失败）
+node bin/prw-feedback-triage.mjs [--repo <owner/name>] [--local-state <path>] [--since-days 7] [--now <ISO>] [--out <file>] [--json] [--no-github]
+```
+
+| Method | Path | 作用 | 作用域 / 主要错误 |
+|---|---|---|---|
+| GET | `/api/prw-progress/peak?sessionId=…` | 峰值/谷值状态、auto、当前 override、规则与下次切换时间 | 会话作用域；坏配置 409 `peak_hours_corrupt` |
+| POST | `/api/prw-progress/peak` | `{sessionId,action:"set-auto",auto:boolean}` 或 `{sessionId,action:"choice",choice:"continue_once"\|"continue_window"\|"pause"}` | 仅 live PRW root；子会话/daily/未知 403；非峰值 choice 400 `peak_not_in_window`；坏配置 409 |
+| GET | `/api/prw-progress/handoff?sessionId=` | 搬家状态/配置/上次迁移/失败计数等视图 | live PRW root/child 可读（child `writable:false`）；daily/非 PRW/未知 403 |
+| POST | `/api/prw-progress/handoff` | `{sessionId,action:"set-settings",enabled?,thresholdTokens?}` 或 `{sessionId,action:"migrate-now"}` | 仅 live PRW root；running 409 `handoff_agent_busy`、已搬 409 `handoff_already_migrated`、标题用尽 409 `handoff_title_exhausted`、followup 失败 409 `handoff_followup_failed`（新会话与 migrated 已保留）；`enabled=false` 时手动仍可 |
 
 ## 包含
 
@@ -98,7 +147,7 @@ QQ 群号：**799310080**（自愿加入；手机 QQ 扫码或搜索群号即可
 dsh plugin --profile web add dsh-prw
 ```
 
-标准安装直接解析 `latest` → 0.5.0，**无需 `@beta`**（`dsh-prw@latest` / `dsh-prw@beta` 现在也都是 0.5.0）。DSH 桌面版在 **「插件」页** 按包名 `dsh-prw` 安装/更新：已安装旧版时执行「更新」（或刷新后重启 DSH；以 DSH 版本界面为准）。安装后**重启 DSH**（或由官方 `plugin_manager` 重载），新建会话在模式选择器里选 **PRW**（`prw-lead`）或 **日常模式**（`daily-mode`）：
+**当前 npm 已发布最新为 0.6.0**：标准安装直接解析 `latest` → 0.6.0，**无需 `@beta`**（`dsh-prw@latest` / `dsh-prw@beta` 现在也都是 0.6.0；0.5.1 为上一版历史）。**0.6.0 已发布于 npm latest 与 beta（2027-01-01），未发布 GitHub release**（仅代码推送至 GitHub main）；tarball shasum 以 `npm view dsh-prw@0.6.0 dist.shasum` 为准（不在此写死）。DSH 桌面版在 **「插件」页** 按包名 `dsh-prw` 安装/更新：已安装旧版时执行「更新」（或刷新后重启 DSH；以 DSH 版本界面为准）。安装后**重启 DSH**（或由官方 `plugin_manager` 重载），新建会话在模式选择器里选 **PRW**（`prw-lead`）或 **日常模式**（`daily-mode`）：
 - 选 **PRW**：把任务告诉它 → 它先走圆桌规划 → 质疑席无新异议 + 成本席问题全部闭环 + 所有保留提议有不可再精简证据 → 冻结 PLAN-FROZEN → 再进 PRW 执行（不再有 PM/Review/WH 模式可选）。
 - 选 **日常模式**：直接说单点事务目标 → 它查官方手册/帮助/本地文档 → 用最短可行步骤操作 → 实际验证 → 简明报告。见下节。
 
@@ -116,14 +165,14 @@ dsh plugin --profile web add dsh-prw
    NPM_CONFIG_REGISTRY=https://registry.npmmirror.com dsh plugin --profile web add dsh-prw
    ```
 2. **写入该机 `~/.npmrc`**：加一行 `registry=https://registry.npmmirror.com`，然后执行 `dsh plugin --profile web add dsh-prw`。
-3. **直链下载 tgz**：直接从国内镜像下载 [`https://registry.npmmirror.com/dsh-prw/-/dsh-prw-0.5.1.tgz`](https://registry.npmmirror.com/dsh-prw/-/dsh-prw-0.5.1.tgz)（离线时可先拷到目标机器）。
+3. **直链下载 tgz**：直接从国内镜像下载 [`https://registry.npmmirror.com/dsh-prw/-/dsh-prw-0.6.0.tgz`](https://registry.npmmirror.com/dsh-prw/-/dsh-prw-0.6.0.tgz)（离线时可先拷到目标机器）。
 4. **DSH 桌面「插件」页**：按包名 `dsh-prw` 安装/更新（执行「更新」或刷新后重启 DSH；以 DSH 版本界面为准）。
 
-镜像状态（2026-12-31 核实）：`https://registry.npmmirror.com/dsh-prw` 已同步，dist-tags `latest = 0.5.1`、`beta = 0.5.1`；0.5.1 tarball shasum 以 `npm view dsh-prw@0.5.1 dist.shasum` 或镜像页面为准（不在此写具体 shasum）。
+镜像状态（2027-01-01 发布后口径，以镜像页面为准）：`https://registry.npmmirror.com/dsh-prw` 的 dist-tags 以镜像页面/`npm view dsh-prw dist-tags` 为准（0.6.0 发布后 `latest`/`beta` 应为 0.6.0）；0.6.0 tarball shasum 以 `npm view dsh-prw@0.6.0 dist.shasum` 或镜像页面为准（不在此写具体 shasum，待发布后记录）。上一版 0.5.1 的 tgz 仍为 `dsh-prw-0.5.1.tgz`，shasum 以 `npm view dsh-prw@0.5.1 dist.shasum` 为准（历史版本）。**0.6.0 已发布 npm latest 与 beta（2027-01-01）；未发布 GitHub release。**
 
 安全提示：不要关闭 SSL 校验、不要改 hosts、不要安装来源不明的“加速工具”；只从 npmjs 或上述镜像获取包。安装或更新后**重启 DSH**，新建会话在模式选择器里选 **PRW** 或 **日常模式**（见上）。
 
-> **版本（2026-12-31 更新）**：**dsh-prw 0.5.1 已发布于 npm latest 与 beta**（2026-12-31）`@latest` 直接得到 0.5.1，无需 `@beta`。**0.5.0（以及更早）是历史版本**；**0.3.0 是旧 latest 历史**；**旧 beta 0.4.0-preview.2** 仍是历史旧行为（记录见 CHANGELOG）；0.4.0-preview.3 从未发布（未发布历史快照，已并入 0.5.0）；旧 dsh-pjw@0.2.0 已 deprecated（Legacy-migrate-to-dsh-prw）。本次发布后文档状态更正只进 GitHub，不再 npm 发布（0.5.1 tarball 已定格；README/描述以 GitHub 最新为准）。
+> **版本（2027-01-01 更新）**：**dsh-prw 0.6.0 已发布 npm latest 与 beta（2027-01-01）**，`@latest` 直接得到 0.6.0，无需 `@beta`；**未发布 GitHub release**（仅代码推送至 GitHub main）。**0.5.1 为上一版历史**（已发布 npm latest 与 beta，2026-12-31）；**0.5.0（以及更早）是历史版本**；**0.3.0 是旧 latest 历史**；**旧 beta 0.4.0-preview.2** 仍是历史旧行为（记录见 CHANGELOG）；0.4.0-preview.3 从未发布（未发布历史快照，已并入 0.5.0）；旧 dsh-pjw@0.2.0 已 deprecated（Legacy-migrate-to-dsh-prw）。0.5.1 发布后文档更正只进 GitHub，不再 npm 发布（0.5.1 tarball 已定格；README/描述以 GitHub 最新为准）。
 
 ## 日常模式（daily-mode）
 
@@ -165,14 +214,14 @@ node bin/prw-preflight.mjs task-split templates/task-split.example.json
 重启/重新加载插件后，新建或打开一个会话，点击会话标题栏的 **「PRW 进度」** 按钮，右侧栏会出现进度标签页（每 5 秒自动刷新）：
 
 - 项目下拉框（扫描当前工作区 `.dsh/tasks/*/status.json`）；
-> **P2 口径（0.4.0-preview.3 已实现后端+生产 UI，未发布 npm；已发布 0.4.0-preview.2 仍为旧行为）**：免费 PRW 开关 `status.freePrw:true` 表示本次运行启用了免费策略（可能是 FREE_SILENT 或 DEGRADED 混合态），不等于全员免费/永久免费；旧 `status.freePrw:true` 无活动 plan 仅显示“旧 status.freePrw 标记·未生效（不产生活动计划，以当前免费状态为准）”；默认可能收费；仅 PM/Review/WH 新派发子代理适用，Lead 不写/不保证免费。生产 UI 显示开关五态+开启失败、逐角色实际/有效路由与来源、重新验证/取消/改选候选（真实 API）、Lead 只读实际路由；已发布 0.4.0-preview.2 的 UI 仍是禁用旧文案（历史）。
+> **P2 口径（0.4.0-preview.3 首次实现后端+生产 UI，未发布 npm；已并入 0.5.0 发布，0.6.0 已发布于 npm latest/beta（2027-01-01），0.5.1 为上一版历史；已发布 0.4.0-preview.2 仍为旧行为，历史）**：免费 PRW 开关 `status.freePrw:true` 表示本次运行启用了免费策略（可能是 FREE_SILENT 或 DEGRADED 混合态），不等于全员免费/永久免费；旧 `status.freePrw:true` 无活动 plan 仅显示“旧 status.freePrw 标记·未生效（不产生活动计划，以当前免费状态为准）”；默认可能收费；仅 PM/Review/WH 新派发子代理适用，Lead 不写/不保证免费。生产 UI 显示开关五态+开启失败、逐角色实际/有效路由与来源、重新验证/取消/改选候选（真实 API）、Lead 只读实际路由；已发布 0.4.0-preview.2 的 UI 仍是禁用旧文案（历史）。
 - **自定义 Review 规则**：右侧栏提供输入窗口，保存到任务目录 `REVIEW-RULES.md`；规则只能加严，不可覆盖/放宽 `PLAN-FROZEN.md`、验收判据、官方手册和安全红线。
 - 当前阶段、百分比进度条、当前步骤/下一步、阻塞项；
 - 任务块状态表；
 - 最近项目日志，可筛选查看；
 - “记一条项目日志”表单（角色、类型、内容、证据）。
 
-Host 侧提供 `/api/prw-progress/tasks`、`/api/prw-progress/task?id=...`、`/api/prw-progress/log`、`/api/prw-progress/free-prw`；Client 侧注册 `sidebar.right.pane.tab` 与 `conversation.session.header.actions`。状态保存到任务目录的 `status.json`，日志写入前经过敏感值脱敏。
+Host 侧提供 `/api/prw-progress/tasks`、`/api/prw-progress/task?id=...`、`/api/prw-progress/log`、`/api/prw-progress/free-prw`，以及 0.6.0 新增的 `/api/prw-progress/peak` 与 `/api/prw-progress/handoff`（后端已就绪，生产 UI 尚未接入这两个控件）；Client 侧注册 `sidebar.right.pane.tab` 与 `conversation.session.header.actions`。状态保存到任务目录的 `status.json`，日志写入前经过敏感值脱敏。
 
 ## 用户反馈（本机生成 → GitHub Issues）
 
@@ -186,9 +235,26 @@ Host 侧提供 `/api/prw-progress/tasks`、`/api/prw-progress/task?id=...`、`/a
 
 公开反馈入口：[GitHub Issues](https://github.com/c27g58byzd-dev/prw/issues)（已配置 Bug / 功能建议模板）。敏感或安全反馈不要发公开 Issue：只保存本地包并走私密渠道。Host API：`POST /api/prw-progress/feedback`。
 
+自动反馈（label `auto-feedback`）的每周只读复核、旧 issue 处置审批闸门与本地失败记录纳入统一流程的机制、CLI 用法和边界见 [docs/AUTO-FEEDBACK-LOOP.md](docs/AUTO-FEEDBACK-LOOP.md)。
+
 ## 项目进度与日志
 
-每个任务目录可放 `status.json`（title / stage / percent / current / next / blocks / blockers / updated）和 append-only 的 `PROJECT-LOG.jsonl`（ts + actor + type + message + evidence/data；token/password 等敏感值自动脱敏）。CLI：
+每个任务目录可放 `status.json`（title / stage / percent / current / next / blocks / blockers / updated）和 append-only 的 `PROJECT-LOG.jsonl`（ts + actor + type + message + evidence/data；token/password 等敏感值自动脱敏）。
+
+**`status.json` 与双语架构（用户 2026-12-31 23:58 更新；取代“展示字段直接写中文”旧规则）**：原始内表/内置数据一律英文 canonical（默认 6 席名称/角度/描述、stage 枚举、内置标签与错误信息）；英文界面直接读取原始英文，中文界面由转译层（`lib/prw-stage-labels.mjs`、`client.js` 的 `rt.seat.*` 等）生成中文。写 `status.json` 时 `stage` 用英文规范值（`Roundtable planning` / `Plan review` / `Implementation` / `Self-test` / `Artifact review` / `WH verification` / `Lead acceptance` / `Completed` / `Paused` / `Blocked` / `Failed` / `Unknown`）；旧英文 slug（如 `lead-acceptance` / `artifact-review` / `plan-review` / `implementing`）与旧中文 stage 作为别名兼容读取，但新写入以英文规范值为准。`title`/`current`/`next` 等自由文本不机翻，按写入原文显示（可写中文或英文）。见 `templates/status.example.json`（`stage`: `Implementation`）与 `skills/multiagent-pipeline/SKILL.md` §6。
+
+```json
+{
+  "title": "0.6.0 文档与规则同步",
+  "stage": "产物门审查",
+  "percent": 75,
+  "current": "文档、规则与测试已更新并自测通过",
+  "next": "等待 Review 产物门结论",
+  "updated": "2026-12-31T20:30:00+08:00"
+}
+```
+
+CLI：
 
 ```sh
 node bin/prw-progress.mjs show <task-dir>
@@ -250,7 +316,7 @@ Host 插件已落代码：监听 `agent/error`，判定 timeout 类错误后等�
 
 ---
 
-## 2026-12-27 单入口与内部角色运行时（当前现状）
+## 2026-12-27 单入口与内部角色运行时（历史口径；0.6.0 现状见顶部）
 
 - 用户只看到一个 PRW 模式：唯一 PRW 全局 DSH preset `prw-lead`（显示名 **PRW**）；另有并列独立、非 PRW 的 `daily-mode`（日常模式）。`prw-pm`/`prw-review`/`prw-wh` 不再是 DSH preset，也不在名册/模式列表。
 - PM / Review / WH 是 PRW 内部角色（`lib/prw-roles/*.mjs` → `lib/prw-role-table.mjs`）。Host 侧 `prw_delegate({role, task, label?})` 按角色树授权（`lead→pm`；`pm→review|wh`；review/wh 为叶子不可再派；未知/越级/自派/冒用创建 child 前拒绝），先耐久登记 `childId→role`（`$DSH_HOME/prw/role-identities.json`，默认值；可用 `PRW_ROLE_STORE` 覆盖）并用预保留 `childId` 调 DSH `ctx.subagents.startActivation({provider:'spawn', delivery:'parent'})`，**不传 agentPreset**；子代理仍是 DSH 托管本地可续子代理（child Agent+Session、catalog、容量、消息、冷恢复）。

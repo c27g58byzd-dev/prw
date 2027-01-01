@@ -1,14 +1,60 @@
 # PRW 插件架构（可编辑版）
 
-> 更新：2026-12-27 · 对应插件 `dsh-prw` main（Unreleased；npm latest 仍为 0.2.0）  
+> 更新：2027-01-01（0.6.0 **已发布 npm latest 与 beta（2027-01-01），未发布 GitHub release**；0.5.1 为上一版历史）· 仓库 `dsh-prw` HEAD `4f29809`  
 > 可编辑可视化版：[`ARCHITECTURE.html`](ARCHITECTURE.html)。本文件是文字源；改这里或直接改 HTML 都可以。
 > **只想快速看懂：** 先看 [`ONE-PAGE.html`](ONE-PAGE.html)（可编辑）或 [`ONE-PAGE.md`](ONE-PAGE.md)（文字/Mermaid 源）。
+>
+> **历史说明**：下方 §1–§7 为 2026-12-27 的架构初稿与后续增补（含 “npm latest 仍为 0.2.0”、“当前 106 tests” 等当时口径），不代表 0.6.0 现状；0.6.0 当前模块/API/CLI/未做 UI 以本文件顶部「0.6.0 当前状态」为准。
 
 PRW 不是一条流程，而是**两条临时线 + 一套插件支撑**：
 
 - **圆桌线**：Lead 主持；默认 6 固定席（方案席/安全/用户视角/质疑席/任务划分席/成本，成本压轴做最小可实现动作审查）+ 已启用自定义席；各席只从本席视角充分发言、不替其他席位权衡；质疑席提不出新成立异议 + 成本席最小可实现动作问题全部闭环 + 所有保留提议有不可再精简证据 → `PLAN-FROZEN.md` → 圆桌各席视角解散。
 - **PRW 线**：只以冻结案启动，Lead 顶层负责，PM/Review/WH 执行，300 秒看门狗只报异常，完成/放弃即解散。
 - **插件支撑**：把角色预设/技能、侧边栏、项目文件、校验器、免费模型门禁和评分账本做成可复用资产。
+
+---
+
+## 0.6.0 当前状态（2027-01-01；已发布 npm latest 与 beta，未发布 GitHub release，UI 已实现双语与精简）
+
+> 版本状态：**dsh-prw 0.6.0 已发布于 npm latest 与 beta（2027-01-01），未发布 GitHub release**；0.5.1 为上一版历史。tarball shasum 以 `npm view dsh-prw@0.6.0 dist.shasum` 为准（不在此写死）。本次追加双语侧栏 + UI 精简生产化：`lib/prw-stage-labels.mjs`（12 条双语状态表）+ `lib/prw-progress-api.mjs` 非破坏附加 `status.stageLabel:{zh,en}`；`client.js` 全量 zh/en 字典、单按钮语言切换（默认内部只读跟随 DSH 语言；`UI_LANG` store 同步面板/Header/chip `PaneTitle` seat）、4 页签去 board UI（后端 board 保留）、自动错峰真实接线、免费 PRW 单一入口、去啰嗦折叠、`::selection` 修复、`FS` 字号层级、Noto Sans SC（SIL OFL 1.1，`assets/fonts/`）；`index.js` 新增 `GET/HEAD /api/prw-progress/fonts/noto-sans-sc.woff2` 同源字体路由；`package.json.files` 加 `assets`。不改法律文本、不改 PM-24 未跟踪文件。0.6.0 后端提交：`f9c32dd`、`121e957`、`985f634`、`1a812cf`。
+
+**新增/变更的后端模块与接线**
+
+| 能力 | 模块 / 接线 | 说明 |
+|---|---|---|
+| 免费 PRW provider 刷新（f9c32dd） | `lib/prw-free-prw.mjs` + `index.js`（`getProviderEnv` live 回调读 profile YAML） | 开启/再次启用/revalidate 时清 `envCache` 重读 provider；profile `allowedModels` 已追加 command-code 4 个免费模型（重启后生效；真实 provider 网络调用未重测） |
+| intake 会话新鲜度（121e957） | `lib/prw-session-fresh.mjs`、`bin/prw-session-fresh.mjs`、`lib/prw-intake-gate.mjs`（`INTAKE_GATE_PROMPT` 新规则） | 新 root 先跑 CLI；fresh ≤9 轮不得建议新开、not-fresh ≥10 才可、unknown 保守不循环建议；退出码 0/1/2/3/4；保留 go 门与 1–7 条；测试 `test/prw-session-fresh.test.mjs` 9 个 + intake 4 个 |
+| 峰值/谷值错峰（985f634） | `lib/prw-peak-hours.mjs`、`lib/prw-auto-advance.mjs`（峰值门控）、`index.js`（timeout auto-resume 峰值 pending / 一次性谷值定时器 / ≤30s 有界重估）、`bin/prw-peak.mjs` | 默认 command-code + `deepseek/` 前缀，Asia/Shanghai 周一–周五 09:00–12:00、14:00–18:00 峰值，其余/周末全天谷值；`auto` 默认 false；坏配置 fail-closed 不覆盖（写 409 `peak_hours_corrupt`）；override 按 rootId；auto=true 静默跳过注入记 `peak_pause`（30 分钟节流）、谷值自动恢复；auto=false 每峰值窗口首次注入 `source:{kind:"prw-peak"}`，Lead 用 `ask_user_question` 问三选项（暂停到谷值（默认）/继续本次/本时段继续）；`continue_once` 只放行一次、`continue_window` 本时段照常、`pause` 静默；保留 3 次/10 分钟限流；不打断运行中回合、不阻断手动消息；`lib/prw-auto-resume.mjs` 未改；测试 `test/prw-peak-hours.test.mjs` 21 个 |
+| 上下文达阈值自动搬家（1a812cf） | `lib/prw-context-handoff.mjs`、`bin/prw-context-handoff.mjs`、`index.js`（`installContextHandoff` + handoff 路由） | 配置 `$DSH_HOME/prw/context-handoff.json` 默认 `{enabled:true, thresholdTokens:1000000, minTokens:64000, maxTokens:2000000}`；`effectiveThreshold=min(thresholdTokens,contextWindow)`、`pressureTokens>=effectiveThreshold`；仅 `prw-lead` live root；安全边界 `agent/turn-stopping` + `agent/status idle`；手动 migrate-now 需 idle；每 root 只成功搬一次；失败留旧会话并提示、5/10 分钟退避、3 次停手；`HANDOFF.md` 0–8 共 9 节 + `HANDOFF.json`；归档 `handoff-archive/HANDOFF-<YYYYMMDD-HHmmss>.md|json` 后原子重写；文件总线/证据池 sha256/bytes/mtime/purpose（敏感/符号链接/越界/超大跳过计数）；脱敏 + 最终守卫 fail-closed；凭据只写位置/用途/是否有效/2FA 本人不读值；新会话 `agents.create`（同工作区、`prw-lead`、旧根路由、setup mount）→ rename（北京当天 `YYYYMMDD`、冲突 a…z、用尽 `handoff_title_exhausted` 不创建、80 字节 UTF-8 预算）→ 持久化 migrated → followup（`prw-handoff`，路径/摘要，<1500 字符）；旧会话保留并提示（新标题/新会话 id/HANDOFF 路径/不会自动切换界面）；失败回滚；followup 失败保留 migrated/新会话并提示部分失败；测试 `test/prw-context-handoff.test.mjs` 32 个 |
+
+**0.6.0 API（`/api/prw-progress/*`，Host 已实现；自动错峰复选框与字体路由已接入 UI，其余 UI 现状见上）**
+
+- `GET /api/prw-progress/peak?sessionId=…`：峰值/谷值状态、auto、override、规则、下次切换时间；坏配置 409 `peak_hours_corrupt`。
+- `POST /api/prw-progress/peak`：`{sessionId,action:"set-auto",auto:boolean}` 或 `{sessionId,action:"choice",choice:"continue_once"|"continue_window"|"pause"}`；仅 live PRW root（子会话/daily/未知 403）；非峰值 choice 400 `peak_not_in_window`；坏配置 409。
+- `GET /api/prw-progress/handoff?sessionId=`：live PRW root/child 可读（child `writable:false`；daily/非 PRW/未知 403）。
+- `POST /api/prw-progress/handoff`：`{sessionId, action:"set-settings", enabled?, thresholdTokens?}`、`{sessionId, action:"migrate-now"}`；409 码 `handoff_agent_busy`、`handoff_already_migrated`、`handoff_title_exhausted`、`handoff_followup_failed`（后两者/后者语义见上表）；`enabled=false` 时手动仍可。
+
+**0.6.0 新增 CLI（不联网、不读凭据值；`package.json` bin 已映射）**
+
+```text
+prw-session-fresh      bin/prw-session-fresh.mjs <sessionId> [--json]        # 无参数读 $DSH_SESSION_ID；退出码 0/1/2/3/4
+prw-peak               bin/prw-peak.mjs status|choice|set-auto [...]        # choice --root <id> --choice …；set-auto --root <id> --on|--off
+prw-context-handoff    bin/prw-context-handoff.mjs status|settings|migrate --root <id> [--dry-run|--write] [--json]  # 退出码 0/1/2
+```
+
+**0.6.0 双语架构与 status.json 写入（用户 2026-12-31 23:58 更新；取代“展示字段直接写中文”旧规则）**
+
+- 原始内表/内置数据一律英文 canonical：默认 6 席名称/角度/描述/提示词、stage 枚举、免费 PRW 等内置标签与错误信息为英文；英文界面直接读取原始英文，中文界面由转译层（`lib/prw-stage-labels.mjs`、`client.js` `rt.seat.*`）生成中文；自定义席位/任务自写内容按原文显示、不机翻。
+- `status.json` 的 `stage` 新写入用英文规范值（`Roundtable planning` / `Plan review` / `Implementation` / `Self-test` / `Artifact review` / `WH verification` / `Lead acceptance` / `Completed` / `Paused` / `Blocked` / `Failed` / `Unknown`）；旧英文 slug（如 `lead-acceptance` / `artifact-review` / `plan-review` / `implementing`）与旧中文 stage 作为别名兼容读取；`title`/`current`/`next` 自由文本不机翻（可写中文或英文）。
+- 已同步位置：`skills/multiagent-pipeline/SKILL.md`（§6 + 示例）、`lib/prw-roles/lead.mjs` prompt（`STATUS.JSON / BILINGUAL SOURCE-OF-TRUTH`）、`cordis.patch.yml` PRW persona、`templates/status.example.json`（`stage: Implementation`）、README、本文件、`docs/ONE-PAGE.md`、`docs/SIDEBAR-V2.md` 与 `test/prw-v060-docs-rules.test.mjs`。不改 `lib/prw-progress.mjs` 校验/读取兼容逻辑。
+
+**0.6.0 未做 / 未验证（如实）**
+
+- **Phase 2 UI 未做（本次已实现双语侧栏 + 精简 UI，见上）**：峰值询问提示条/按钮（Lead 仍用 `ask_user_question`）、搬家设置控件、搬家后自动切换前端会话。Host 无切前端接口；客户端有 `uiWorkspace.openSession`，留待后续 UI 任务。真实 DSH 桌面逐项点击与菜单/字体视觉走查未做。
+- **真实端到端未验证**：真实 DSH 桌面端到端搬家（真实 1M 压力触发、真实 `agents.create` + preset mount + rename + followup）、真实 provider 网络检测、真实时间到点峰值暂停/恢复长时观察、真实 DSH 桌面侧栏逐项点击与字体加载视觉走查；自动化以 fake ctx/fake React 按 DSH 源码签名与渲染测试验证。
+- **仍未实现**：日常模式自动推进（daily-mode 不运行 PRW 看门狗/自动推进）；`progress-table` 钩子；`execution-plan` 仍为 PM-24 未跟踪占位文件（未提交、未纳入 0.6.0）。
+- **测试基线（开工）**：`node --test test/*.test.mjs` → 506 tests / 505 pass / 0 fail / 1 skipped / exit 0；本次同步后数字与日志见任务 `2026-12-31-prw-v060-docs-rules` 的 `work/evidence/` 与自测报告。
+- **规则文本同步**：`skills/multiagent-pipeline/SKILL.md` §15（intake 新鲜度 / 峰值谷值 / 上下文搬家）+ P2 状态 4 处修正；`skills/prw-decision/SKILL.md` 记录边界小引；`lib/prw-roles/lead.mjs` 追加 `0.6.0 RULES` 段；`cordis.patch.yml` PRW persona 同步；仓库外全局 AGENTS/skills/profile persona 由 Lead 另处理。
 
 ---
 

@@ -116,7 +116,7 @@ test("project page: legacy-plan shows the legacy badge and '—' for unknown per
   assert.ok(!lt.includes("旧任务|0%"), "unknown percent is not faked as 0%");
   const none = { schemaVersion: 1, kind: "none", source: null, fixedThreePhases: false, legacy: false, items: [], blocks: [], planPercent: null, statusPercent: 40, consistency: null, warnings: [], degraded: false };
   const nt = text(T.renderProjectPage(projectModel({ executionView: none })));
-  assert.ok(nt.includes("未提供可读工作拆分，以下为任务状态概览（不修改任务文件）"), nt);
+  assert.ok(nt.includes("任务状态概览"), nt);
   assert.ok(nt.includes("总进度（任务上报）：70%"), "status overview shown");
   assert.equal(byAttr(T.renderProjectPage(projectModel({ executionView: none })), "data-phase-toggle").length, 0, "no fabricated phases");
   const bad = { schemaVersion: 1, kind: "plan", items: [], blocks: [], planPercent: null, statusPercent: 10, consistency: null, warnings: [], degraded: false };
@@ -291,9 +291,9 @@ test("settings folding: each region keeps controls/state/short warnings while lo
   assert.ok(text(fb).includes("固定附带（不可关闭）") && text(fb).includes("证据条目不会进入反馈"), "feedback short warning kept verbatim");
   assert.ok(byAttr(fb, "data-prw-explain", "feedback")[0], "feedback explanation inside the form");
   assert.ok(t.includes("免费优先（仅 PRW 新派发子代理，本次运行；开启时验证 / 降级时每 300s 快检）"), "free kicker still visible");
-  assert.equal(find(tree, n => n.type === "input" && n.props.role === "switch").length, 3, "still exactly three real switches");
+  assert.equal(find(tree, n => n.type === "input" && n.props.role === "switch").length, 4, "exactly four real switches (auto-advance, automatic feedback upload, free PRW, automatic off-peak)");
   assert.ok(text(byAttr(tree, "data-prw-display-prefs", "true")[0]) !== "", "display prefs block present");
-  assert.ok(t.includes("免责声明（演示文案）"), "disclaimer untouched");
+  assert.ok(t.includes("免责声明"), "disclaimer present");
 });
 
 // ---------- stateful: refresh bar + paid save + production executionView path ----------
@@ -346,6 +346,7 @@ function mockApi(over = {}) {
       case "/api/prw-progress/task": return resp(200, st.detail);
       case "/api/prw-progress/evidence": return resp(200, { ok: true, manifest: { status: "ok", errors: [] }, summaries: { status: "ok", count: 0, errors: [] }, items: [] });
       case "/api/prw-progress/board": return resp(200, { ok: true, messages: [], filtered: [] });
+      case "/api/prw-progress/peak": return resp(200, { ok: true, auto: false, writable: true, isPeak: false, provider: null, model: null, nextTransitionAt: null });
       case "/api/prw-progress/auto-advance": return resp(200, { ok: true, enabled: true, managed: true, ledger: { retiredCount: 0 }, runtime: {} });
       case "/api/prw-progress/auto-feedback": return resp(200, { ok: true, enabled: false, stats: {}, records: [] });
       case "/api/prw-progress/roundtable-seats": return resp(200, { ok: true, writable: true, seats: [], counts: {}, roundtable: { status: "missing", current: null, frozenRounds: [] }, limits: {} });

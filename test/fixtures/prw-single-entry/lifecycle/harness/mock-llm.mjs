@@ -1,4 +1,4 @@
-﻿// Deterministic OpenAI-compatible mock LLM for isolated DSH spikes/QA.
+// Deterministic OpenAI-compatible mock LLM for isolated DSH spikes/QA.
 // Speaks SSE chat.completions; records every request body (system prompt, tools, messages).
 import http from "node:http";
 
@@ -77,6 +77,8 @@ export async function startMockLlm({ host = "127.0.0.1", port = 0, script }) {
     server.once("error", reject);
     server.listen(port, host, () => resolve());
   });
+  // A failed assertion may skip mock.close(); an unref'd listener must never keep the test process alive.
+  server.unref?.();
   const address = server.address();
   return {
     url: `http://${host}:${address.port}/v1`,

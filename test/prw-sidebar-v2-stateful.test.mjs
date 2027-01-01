@@ -106,6 +106,7 @@ function mockApi({ consent = "required", acceptFails = false, consentDown = fals
       case "/api/prw-progress/task": return resp(200, st.taskDetail || TASK_DETAIL);
       case "/api/prw-progress/evidence": return resp(200, EVIDENCE);
       case "/api/prw-progress/board": return resp(200, { ok: true, messages: [], filtered: [] });
+      case "/api/prw-progress/peak": return resp(200, { ok: true, auto: false, writable: true, isPeak: false, provider: null, model: null, nextTransitionAt: null });
       case "/api/prw-progress/auto-advance": return resp(200, { ok: true, enabled: true, managed: true, ledger: { retiredCount: 0 } });
       case "/api/prw-progress/auto-feedback": return resp(200, { ok: true, enabled: true, tokenAvailable: true, tokenSource: "desktop-token", stats: { uploaded: 0 }, records: st.records, label: "auto-feedback", repo: "c27g58byzd-dev/prw" });
       case "/api/prw-progress/auto-feedback/retry": return resp(200, { ok: true, result: { status: "uploaded", issueUrl: "https://github.com/c27g58byzd-dev/prw/issues/77" } });
@@ -166,7 +167,7 @@ async function toSettings(rt, tree) {
   tab.props.onClick();
   return await rt.settle(20);
 }
-test("stateful consent flow: first screen only loading→gate with ZERO business requests; accept disabled until checked; accept unlocks 5 tabs (incl 圆桌) and starts polling; decline blocks; network failure shows retry", async () => {
+test("stateful consent flow: first screen only loading→gate with ZERO business requests; accept disabled until checked; accept unlocks 4 tabs (incl 圆桌, no board) and starts polling; decline blocks; network failure shows retry", async () => {
   const origFetch = globalThis.fetch;
   let mAll = null, m2 = null, m3 = null;
   try {
@@ -191,7 +192,7 @@ test("stateful consent flow: first screen only loading→gate with ZERO business
     const afterAccept = await rt.settle();
     assert.equal(afterAccept.props["data-prw-consent"], "accepted");
     const tabs = find(afterAccept, n => n.props && n.props.role === "tab").map(t => text(t));
-    assert.deepEqual(tabs, ["项目进度", "圆桌", "证据池", "设置", "留言板"]);
+    assert.deepEqual(tabs, ["项目进度", "圆桌", "证据池", "设置"]);
     assert.ok(st.calls.some(c => c.method === "POST" && c.path === "/api/prw-progress/consent" && c.body.checkbox === true && c.body.version === CONSENT.termsVersion && c.body.hash === CONSENT.termsHash));
     assert.ok(st.businessCalls().some(c => c.path === "/api/prw-progress/tasks"), "business load starts after accept");
     // ---- decline path ----
@@ -308,7 +309,7 @@ test("stateful settings: per-record reconcile/confirm-repost/retry buttons send 
   } finally { try { m && m.rt.unmount(); } catch { /* ignore */ } cleanupTimers(m); globalThis.fetch = origFetch; RT = null; }
 });
 
-test("stateful P2-B free PRW: enabling posts POST /free-prw {enabled:true} then refreshes GET /models; revalidate/cancel/off post the right action bodies and the UI reflects the refreshed Host view", async () => {
+test("stateful P2-B free PRW (single entry): enabling posts POST /free-prw {enabled:true} then refreshes GET /models; revalidate posts the right action body; off via the same switch posts enabled:false (no cancel button anywhere)", async () => {
   const origFetch = globalThis.fetch; let m = null;
   try {
     const st = mockApi({ consent: "accepted" });
@@ -319,6 +320,10 @@ test("stateful P2-B free PRW: enabling posts POST /free-prw {enabled:true} then 
     const swEl = () => find(tree, n => n.props && n.props["data-prw-free-switch"] === "true")[0];
     const banner = () => text(find(tree, n => n.props && n.props["data-prw-free-banner"] === "true")[0]);
     const freeBtn = (attr) => find(tree, n => n.props && n.props[attr] === "true")[0];
+    // Single entry: exactly one free PRW switch checkbox, no independent section toggle and no cancel/close button.
+    assert.equal(find(tree, n => n.props && n.props["data-prw-free-switch"] === "true").length, 1, "single free PRW entry");
+    assert.equal(freeBtn("data-prw-free-cancel"), undefined, "cancel/close button removed");
+    assert.equal(find(tree, n => n.type === "button" && text(n).includes("取消 / 关闭免费 PRW")).length, 0);
     // enable: real POST {id, sessionId, enabled:true} → DETECTING_FULL → finally refresh GET /models
     let before = modelGets().length;
     assert.equal(swEl().props.checked, false);
@@ -327,11 +332,11 @@ test("stateful P2-B free PRW: enabling posts POST /free-prw {enabled:true} then 
     assert.deepEqual(freePosts().at(-1).body, { id: "demo", sessionId: "sess-1", enabled: true });
     assert.ok(modelGets().length > before, "GET /models refreshed after enable (no optimistic flip)");
     assert.equal(swEl().props.checked, true);
-    assert.ok(banner().includes("完整检测中…（尚未验证，不宣称免费；可取消）"));
+    assert.ok(banner().includes("完整检测中…（尚未验证，不宣称免费）"));
     assert.equal(freeBtn("data-prw-free-revalidate").props.disabled, true, "no revalidate while detecting");
     // Host advances to DEGRADED (e.g. next 5s poll / manual refresh); revalidate is now a real target
     st.free = st.degradedFree();
-    byText(tree, "button", "刷新").props.onClick();
+    find(tree, n => n.props && n.props["data-prw-refresh-now"] === "true")[0].props.onClick();
     tree = await m.rt.settle(20);
     assert.ok(banner().includes("降级 · 每 300s 快检（仅已验证角色免费）"));
     assert.equal(freeBtn("data-prw-free-revalidate").props.disabled, false);
@@ -339,15 +344,16 @@ test("stateful P2-B free PRW: enabling posts POST /free-prw {enabled:true} then 
     tree = await m.rt.settle(20);
     assert.deepEqual(freePosts().at(-1).body, { id: "demo", sessionId: "sess-1", action: "revalidate" });
     assert.ok(banner().includes("恢复验证中（定向完整复验，不复用旧 smoke；尚未生效）"));
-    // cancel → OFF, switch unchecked, refresh happens
+    // switch off → enabled:false (OFF), refresh happens, revalidate disappears
     before = modelGets().length;
-    freeBtn("data-prw-free-cancel").props.onClick();
+    swEl().props.onChange({ target: { checked: false } });
     tree = await m.rt.settle(20);
-    assert.deepEqual(freePosts().at(-1).body, { id: "demo", sessionId: "sess-1", action: "cancel" });
-    assert.ok(modelGets().length > before, "GET /models refreshed after cancel");
+    assert.deepEqual(freePosts().at(-1).body, { id: "demo", sessionId: "sess-1", enabled: false });
+    assert.ok(modelGets().length > before, "GET /models refreshed after off");
     assert.equal(swEl().props.checked, false);
     assert.ok(banner().includes("未启用（默认/手动）· 零扫描"));
-    // switch off → enabled:false
+    assert.equal(freeBtn("data-prw-free-revalidate"), undefined, "OFF hides revalidate");
+    // switch on again then off: still one toggle path
     swEl().props.onChange({ target: { checked: true } });
     tree = await m.rt.settle(20);
     swEl().props.onChange({ target: { checked: false } });
@@ -426,5 +432,7 @@ test("static source check: evidence expansion is in-memory (no localStorage), pr
   assert.ok(!/sessionStorage/.test(SOURCE));
   assert.equal((SOURCE.match(/localStorage\./g) || []).length, 2);
   assert.ok(!SOURCE.includes("dangerouslySetInnerHTML"));
-  assert.ok(!/evidence[^\n]*localStorage|localStorage[^\n]*evidence/i.test(SOURCE));
+  // copy in the I18N dictionary that mentions localStorage is static UI text, not evidence state persistence
+  const codeOnly = SOURCE.replace(/const I18N_ROWS = \[[\s\S]*?\n    \];/, "");
+  assert.ok(!/evidence[^\n]*localStorage|localStorage[^\n]*evidence/i.test(codeOnly));
 });

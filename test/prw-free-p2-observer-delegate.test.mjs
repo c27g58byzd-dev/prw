@@ -147,7 +147,7 @@ test("modelsView embeds free view + observed Lead route; old production client f
   const hostCtx = { get: (n) => n === "subagentModelSelection" ? { allowedRoutes: () => allowed.routes } : undefined };
   const v = modelsView(hostCtx, store, { rootId: "root-K", isChild: false }, { free: ctrl.view("root-K"), lead: { route: { provider: "prov", model: "lead-paid" }, at: 5, source: "model.current" } });
   assert.equal(v.roles.PM.state, "default"); assert.equal(v.roles.PM.verified, true); assert.equal(v.roles.PM.source, "free"); assert.deepEqual(v.roles.PM.effective, { provider: "prov", model: "free-1" });
-  assert.equal(v.free.state, "FREE_SILENT"); assert.equal(v.free.enabled, true); assert.ok(v.free.kicker.includes("仅 PRW 新派发子代理，本次运行"));
+  assert.equal(v.free.state, "FREE_SILENT"); assert.equal(v.free.enabled, true); assert.ok(v.free.kicker.includes("new PRW subagent dispatches only, this run"));
   assert.equal(v.roles.PM.verified, true);
   assert.equal(v.lead.readonly, true); assert.equal(v.lead.route.model, "lead-paid");
   assert.ok(v.free.notes.silentBlindSpot.includes("静默转收费")); assert.ok(v.free.notes.lead.includes("不保证 Lead 免费"));

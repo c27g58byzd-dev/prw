@@ -1,6 +1,6 @@
-// Roundtable seats docs/rules assertions (0.5.1 release docs sync):
-// - 0.5.1 is published on npm latest and beta (2026-12-31); 0.5.0 is history; preview.3 is a never-published history snapshot;
-//   published preview.2 history untouched;
+// Roundtable seats docs/rules assertions (0.6.0 docs/rules sync):
+// - 0.6.0 is published to npm latest and beta (2027-01-01) with no GitHub release; 0.5.1 is previous history (2026-12-31);
+//   0.5.0 is history; preview.3 is a never-published history snapshot; published preview.2 history untouched;
 // - current rules/docs (repo + global) describe 圆桌 / default 6 fixed seats / custom seats / Lead host / snapshot records
 //   and carry no old seat names (variants included); history sections keep their original wording.
 import test from "node:test";
@@ -18,28 +18,32 @@ const read = (rel) => fs.readFileSync(path.join(REPO, rel), "utf8");
 const OLD = /红蓝|蓝方|红方|蓝红|蓝\/红|红\/蓝|蓝、红/;
 const noOld = (text, label) => { const m = text.match(OLD); assert.equal(m, null, label + " must not carry old seat wording: " + (m ? m[0] : "")); };
 
-test("version is 0.5.1 (published to npm latest and beta, 2026-12-31) with roundtable seats in the release notes; preview.3 is a never-published history snapshot", () => {
+test("version is 0.6.0 (published npm latest/beta 2027-01-01; no GitHub release) with roundtable seats in the release notes; preview.3 is a never-published history snapshot", () => {
   const pkg = JSON.parse(read("package.json"));
-  assert.equal(pkg.version, "0.5.1");
+  assert.equal(pkg.version, "0.6.0");
   assert.ok(/roundtable planning/.test(pkg.description) || pkg.description.includes("把关流程"), "package metadata uses 圆桌/把关流程");
   assert.ok(!pkg.keywords.includes("red-blue"));
   const preview = read("PREVIEW.md");
-  assert.ok(preview.split(/\r?\n/)[0].includes("0.5.1"));
-  assert.ok(preview.includes("已发布于 npm latest 与 beta"));
+  assert.ok(preview.split(/\r?\n/)[0].includes("0.6.0"));
+  assert.ok(preview.split(/\r?\n/)[0].includes("已发布 npm latest 与 beta") && preview.split(/\r?\n/)[0].includes("2027-01-01"));
+  assert.ok(preview.includes("0.5.1 已发布于 npm latest 与 beta"), "published 0.5.1 status kept");
+  assert.ok(preview.includes("0.6.0 已发布于 npm latest 与 beta（2027-01-01）") && preview.includes("未发布 GitHub release"), "0.6.0 is published on npm latest/beta with no GitHub release");
   assert.ok(preview.includes("0.3.0 是旧 latest 历史"));
-  assert.ok(!preview.includes("npm latest 仍为 0.3.0") && !preview.includes("latest 仍为 0.3.0") && !preview.includes("@beta 才是 0.5.0"));
+  assert.ok(!preview.includes("0.6.0 开发中") && !preview.includes("尚未发布 npm") && !preview.includes("npm latest 仍为 0.3.0") && !preview.includes("latest 仍为 0.3.0") && !preview.includes("@beta 才是 0.5.0"));
   const cur = preview.slice(0, preview.indexOf("## 历史：0.4.0-preview.3"));
-  for (const k of ["默认 6 固定席", "自定义席", "主持人 Lead", "成本席", "roundtable/seats.json", "roundtable/ROUNDTABLE.json", "roundtable-seats", "未验证", "0.5.1", "无需 `@beta`", "registry.npmmirror.com", "dsh-prw-0.5.1.tgz"]) assert.ok(cur.includes(k), "PREVIEW current roundtable bullet: " + k);
-  assert.ok(!cur.includes("尚未发布") && !cur.includes("待发布"), "PREVIEW current must not keep unpublished/pending wording");
+  for (const k of ["默认 6 固定席", "自定义席", "主持人 Lead", "成本席", "roundtable/seats.json", "roundtable/ROUNDTABLE.json", "roundtable-seats", "未验证", "0.5.1", "无需 `@beta`", "registry.npmmirror.com", "dsh-prw-0.6.0.tgz", "dsh-prw-0.5.1.tgz"]) assert.ok(cur.includes(k), "PREVIEW current roundtable bullet: " + k);
+  assert.ok(!cur.includes("0.6.0 开发中") && !cur.includes("0.6.0 尚未发布"), "PREVIEW current no longer says 0.6.0 is in development/unpublished");
   noOld(cur, "PREVIEW current");
   const cl = read("CHANGELOG.md");
   const topHeading = cl.split(/\r?\n/).find((l) => l.startsWith("## "));
-  assert.equal(topHeading, "## 0.5.1 — 2026-12-31（已发布 npm latest 与 beta）");
+  assert.equal(topHeading, "## 0.6.0 — 2026-12-31（已发布 npm latest 与 beta，2027-01-01）");
   const top = cl.slice(0, cl.indexOf("## 0.5.0"));
-  for (const k of ["0.5.1", "已发布 npm latest 与 beta", "2026-12-31", "0.3.0 是旧 latest 历史", "无需 `@beta`", "0.4.0-preview.2", "大白话简介", "roundtable/seats.json", "roundtable/ROUNDTABLE.json", "roundtable-seats", "成本席最小可实现动作审查", "0.4.0-preview.3 从未发布 npm", "未验证"]) assert.ok(top.includes(k), "CHANGELOG 0.5.1 slice: " + k);
-  assert.ok(!top.includes("尚未发布") && !top.includes("待发布"), "CHANGELOG current must not keep unpublished/pending wording");
+  const top06 = cl.slice(0, cl.indexOf("## 0.5.1 — 2026-12-31"));
+  for (const k of ["0.5.1", "已发布 npm latest 与 beta", "2026-12-31", "0.3.0 是旧 latest 历史", "无需 `@beta`", "0.4.0-preview.2", "大白话简介", "roundtable/seats.json", "roundtable/ROUNDTABLE.json", "roundtable-seats", "成本席最小可实现动作审查", "0.4.0-preview.3 从未发布 npm", "未验证"]) assert.ok(top.includes(k), "CHANGELOG current slice: " + k);
+  for (const k of ["0.6.0", "已发布于 npm latest 与 beta（2027-01-01）", "未发布 GitHub release", "121e957", "985f634", "1a812cf", "f9c32dd", "未验证"]) assert.ok(top06.includes(k), "CHANGELOG 0.6.0 slice: " + k);
+  assert.ok(!top06.includes("0.6.0 开发中") && !top06.includes("0.6.0 尚未发布"), "CHANGELOG 0.6.0 no longer says unpublished/in development");
   assert.ok(!top.includes("npm latest 仍为 0.3.0") && !top.includes("latest 仍为 0.3.0") && !top.includes("@beta 才是 0.5.0"), "CHANGELOG current no longer keeps latest=0.3.0 / @beta-required wording");
-  noOld(top, "CHANGELOG 0.5.1 slice");
+  noOld(top, "CHANGELOG current slice");
   assert.ok(cl.includes("## 0.5.0 — 2026-12-30（历史版本；曾发布 npm latest 与 beta，已被 0.5.1 取代）"), "0.5.0 heading is marked historical");
   assert.ok(cl.includes("## 0.4.0-preview.2 — preview (beta, 2026-12-28)"), "published preview.2 history heading preserved");
   assert.ok(cl.slice(cl.indexOf("## 0.4.0-preview.2")).includes("不启用圆桌/红蓝"), "old preview/daily history wording stays untouched as history");
@@ -80,13 +84,14 @@ test("current repo rules/docs carry 圆桌 + 6 fixed seats + custom seats + Lead
   }
   // README roundtable section
   const readme = read("README.md");
-  for (const k of ["## 圆桌席位（0.4.0-preview.3，未发布 npm）", "默认 6 固定席", "主持人由 Lead 兼任并显示", "自定义席位", "roundtable/seats.json", "roundtable/ROUNDTABLE.json", "开轮快照", "/api/prw-progress/roundtable-seats", "roundtable_seat_fixed", "roundtable_seats_corrupt", "含自定义席的真实 Lead 圆桌执行（真实模型会话）未端到端验证", "成本席问题全部闭环", "所有保留提议有不可再精简证据"]) assert.ok(readme.includes(k), "README: " + k);
+  for (const k of ["## 圆桌席位（0.5.0 起已发布；0.6.0 沿用）", "默认 6 固定席", "主持人由 Lead 兼任并显示", "自定义席位", "roundtable/seats.json", "roundtable/ROUNDTABLE.json", "开轮快照", "/api/prw-progress/roundtable-seats", "roundtable_seat_fixed", "roundtable_seats_corrupt", "含自定义席的真实 Lead 圆桌执行（真实模型会话）未端到端验证", "成本席问题全部闭环", "所有保留提议有不可再精简证据"]) assert.ok(readme.includes(k), "README: " + k);
   assert.ok(!readme.includes("质疑席无新异议冻结"), "README quickstart carries the three-condition freeze");
   // docs md + html
   for (const f of ["docs/ARCHITECTURE.md", "docs/ARCHITECTURE.html", "docs/ONE-PAGE.md", "docs/ONE-PAGE.html"]) {
     const s = read(f);
     for (const k of ["圆桌", "方案席", "质疑席"]) assert.ok(s.includes(k), f + ": " + k);
-    assert.ok(s.includes("0.4.0-preview.3"), f + " keeps preview.3 current-status line");
+    assert.ok(s.includes("0.4.0-preview.3"), f + " keeps preview.3 history line");
+    assert.ok(s.includes("0.6.0") && s.includes("已发布 npm latest 与 beta") && s.includes("未发布 GitHub release") && s.includes("0.5.1"), f + " carries the 0.6.0-published / 0.5.1-history status");
   }
   const sidebar = read("docs/SIDEBAR-V2.md");
   assert.ok(sidebar.includes("## v2.4 预览版契约（0.4.0-preview.3，待发布 beta；圆桌席位）"));

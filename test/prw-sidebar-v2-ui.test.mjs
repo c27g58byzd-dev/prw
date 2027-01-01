@@ -46,20 +46,29 @@ function demoModel(over = {}) {
   return { status: { title: "侧边栏升级", goal: "让侧边栏直接回答做到哪、下一步是什么、依据在哪。", stage: "阶段 2 进行中", percent: 47, next: "证据池交互收口", updated: "2026-12-28T08:58:00+08:00", plan: { version: "v2", approvedAt: "2026-12-27", title: "已通过方案", goal: "把侧边栏改成项目展示。", deliverables: ["项目概览", "工作拆分与进度"], doneCriteria: ["进度可追溯"], inScope: ["呈现项目目标"], outOfScope: ["不把流程放前场"], acceptance: ["可点击展开"], evidence: { kind: "file", scope: "task", path: "PLAN-FROZEN.md", label: "方案原文" } }, outputs: ["方案 v2"], verified: ["基线测试"], unverified: ["真实预览"], boundaries: ["不抓外链"], risks: [{ text: "证据预览可能联网" }], needsDecision: [], blockers: [] }, fullExecution: { items: fullItems }, execution: derived, loading: false, selected: "demo", prefs: { ...T.DEFAULT_PREFS }, phaseOpen: {}, groupOpen: {}, planOpen: false, onTogglePhase() {}, onToggleGroup() {}, onTogglePlan() {}, onEvidenceJump() {}, ...over };
 }
 
-test("tabs/prefs: fixed 5-tab order (roundtable added), default project tab, prefs load merges defaults; localStorage is only used for display prefs", () => {
-  assert.deepEqual(T.TABS.map(t => t.label), ["项目进度", "圆桌", "证据池", "设置", "留言板"]);
-  assert.equal(T.TABS.map(t => t.id).join(","), "project,roundtable,evidence,settings,board");
+test("tabs/prefs: fixed 4-tab order (no board), default project tab, board->project migration, langPref default auto; localStorage is only used for display prefs", () => {
+  assert.deepEqual(T.TABS.map(t => T.makeT("zh")(t.key)), ["项目进度", "圆桌", "证据池", "设置"]);
+  assert.deepEqual(T.TABS.map(t => T.makeT("en")(t.key)), ["Project progress", "Roundtable", "Evidence pool", "Settings"]);
+  assert.equal(T.TABS.map(t => t.id).join(","), "project,roundtable,evidence,settings");
   assert.equal(T.PREFS_KEY, "dsh-prw.ui-prefs.v1");
   assert.equal(T.DEFAULT_PREFS.defaultTab, "project"); assert.equal(T.DEFAULT_PREFS.defaultExpand, "current"); assert.equal(T.DEFAULT_PREFS.showDonePhases, true); assert.equal(T.DEFAULT_PREFS.compact, false);
+  assert.equal(T.DEFAULT_PREFS.langPref, "auto", "default follows DSH internally (no visible follow-DSH option)");
   const store = { "dsh-prw.ui-prefs.v1": JSON.stringify({ defaultTab: "board", compact: true }) };
   globalThis.localStorage = { getItem: (k) => store[k] ?? null, setItem: (k, v) => { store[k] = v; } };
   const p = T.loadPrefs();
-  assert.equal(p.defaultTab, "board"); assert.equal(p.compact, true); assert.equal(p.showDonePhases, true, "missing prefs fall back to defaults");
+  assert.equal(p.defaultTab, "project", "legacy board defaultTab migrates to project");
+  assert.equal(p.compact, true); assert.equal(p.showDonePhases, true, "missing prefs fall back to defaults");
+  assert.equal(p.langPref, "auto", "missing langPref falls back to auto (follow DSH)");
+  const invalid = { "dsh-prw.ui-prefs.v1": JSON.stringify({ defaultTab: "nope", langPref: "fr" }) };
+  globalThis.localStorage = { getItem: (k) => invalid[k] ?? null, setItem: (k, v) => { invalid[k] = v; } };
+  const pi = T.loadPrefs();
+  assert.equal(pi.defaultTab, "project"); assert.equal(pi.langPref, "auto");
   delete globalThis.localStorage;
   // only display prefs use localStorage; evidence expansion/state is in-memory only.
   const ls = SOURCE.match(/localStorage\./g) || [];
   assert.equal(ls.length, 2, "only loadPrefs/savePrefs touch localStorage");
-  assert.ok(!/evidence.*localStorage|localStorage.*evidence/i.test(SOURCE.replace(/\/\*[\s\S]*?\*\//g, "")));
+  const codeOnly = SOURCE.replace(/\/\*[\s\S]*?\*\//g, "").replace(/const I18N_ROWS = \[[\s\S]*?\n    \];/, "");
+  assert.ok(!/evidence.*localStorage|localStorage.*evidence/i.test(codeOnly));
   assert.ok(!/sessionStorage/.test(SOURCE));
 });
 
@@ -113,13 +122,14 @@ test("project page: default only current phase open; groups folded with one-line
   const tree = T.renderProjectPage(m); const t = text(tree);
   assert.ok(t.includes("47%"), "overall derived percentage shown");
   assert.ok(t.includes("侧边栏升级") && t.includes("让侧边栏直接回答"));
-  assert.ok(t.includes("已通过方案") && t.includes("项目概览") && t.includes("查看方案全文"));
+  assert.ok(t.includes("已通过方案") && t.includes("查看方案全文"), "plan header + expand control stay visible");
+  assert.ok(!t.includes("项目概览"), "plan details (title/deliverables) are folded until expanded");
   assert.ok(!t.includes("不把流程放前场"), "plan full text collapsed by default");
   // phase 1/3 tasks hidden; phase headers visible
   assert.ok(!t.includes("对齐目标"), "non-current phase children hidden by default");
   assert.ok(!t.includes("整体验收"), "pending phase children hidden by default");
-  // collapsed groups: brief visible, child tasks hidden
-  for (const k of ["在做什么：", "理顺数据结构、进度汇总和证据结构。", "搭项目进度页、证据池和三级点击交互。"]) assert.ok(t.includes(k), `collapsed group brief visible: ${k}`);
+  // collapsed groups: child tasks hidden; the long "what it does" brief is no longer shown (declutter)
+  for (const k of ["在做什么：", "理顺数据结构、进度汇总和证据结构。", "搭项目进度页、证据池和三级点击交互。"]) assert.ok(!t.includes(k), `collapsed group brief removed from the visible layer: ${k}`);
   assert.ok(!t.includes("方案数据结构"), "group children hidden while folded");
   assert.ok(!t.includes("证据模型"));
   // expand one group: children, pct, waiting badge + tooltip target
@@ -134,7 +144,7 @@ test("project page: default only current phase open; groups folded with one-line
   assert.equal(statusTags.some(t => t.props["data-task-status"] === "waiting"), true);
   const wait = findNodes(tree2, n => n.type === "span" && n.props.title && String(n.props.title).includes("等待任务 t5"))[0];
   assert.ok(wait, "waiting badge has a tooltip naming the awaited task");
-  assert.ok(t2.includes("不把流程放前场") && t2.includes("在证据池查看方案原文"), "expanded plan shows content + evidence jump");
+  assert.ok(t2.includes("不把流程放前场") && t2.includes("项目概览") && t2.includes("在证据池查看方案原文"), "expanded plan shows content + evidence jump");
   // expand non-current phase via phaseOpen override
   const m3 = demoModel({ phaseOpen: { p1: true } });
   assert.ok(text(T.renderProjectPage(m3)).includes("对齐目标"));
@@ -220,7 +230,7 @@ test("local open confirmation gate: disclosure text (localStorage path, not offl
   assert.ok(/function confirmOpenLocal\(\) \{\s*const item = confirmItem; setConfirmItem\(null\);/.test(SOURCE));
 });
 
-test("settings page (P1+P2): 3 real switches (free PRW real, enabled when Host view is available) + compact adv status + counts-only upload + folded prefs/rules/feedback/backstage run-log+diagnostics + model card; no planned rows; no fake free claims", () => {
+test("settings page (P1+P2): 4 real switches (auto-advance, auto feedback upload, single free PRW, automatic off-peak) + compact adv status + counts-only upload + folded prefs/rules/feedback/backstage run-log+diagnostics + model card; no planned rows; no fake free claims", () => {
   const prefs = { ...T.DEFAULT_PREFS, defaultTab: "evidence", compact: true };
   const consent = { status: "accepted", termsVersion: "2026-12-28.2", termsHash: "a".repeat(64), terms: ["1. 开发辅助工具：不保证结果，不构成专业建议。", "2. 禁止违法用途：诈骗、洗钱、赌博等。", "3. 用户自行负责。", "4. 持牌专业审查。", "5. 非法律意见，发布前专业审阅。"], consent: { acceptedAt: "t" } };
   const fbForm = { type: "bug", title: "", description: "", steps: "", expected: "", contact: "", submissionId: "11111111-1111-4111-8111-111111111111", result: null };
@@ -229,6 +239,7 @@ test("settings page (P1+P2): 3 real switches (free PRW real, enabled when Host v
     status: { title: "Demo", stage: "build", percent: 30, freePrw: true }, prefs, consent,
     autoAdvance: { enabled: true, managed: true, ledger: { retiredCount: 1 }, runtime: { lastCheckAt: at, lastCheckResult: "normal", nextCheckAt: at + 300000, lastError: { at: at - 1000, taskId: "demo", reason: "rate_limited" }, lastFiredAt: null, recent: [] } },
     autoFeedback: { enabled: true, tokenAvailable: true, tokenSource: "desktop-token", stats: { uploaded: 2, failed: 1, rate_limited: 1, label_unverified: 1, unknown_outcome: 1, drafted: 1, lastErrorCode: "http_401", lastIssueUrl: "https://github.com/c27g58byzd-dev/prw/issues/7" }, records: [{ fingerprint: "abcdef0123456789", status: "unknown_outcome", lastError: "network_error", repostNotBefore: 1, issueUrl: null, draftFile: "C:\\\\tmp\\\\auto-feedback-draft.md" }, { fingerprint: "0123456789abcdef", status: "failed", lastError: "http_401", draftFile: "C:\\\\tmp\\\\failed-draft.md" }] },
+    peak: { ok: true, auto: false, writable: true, isPeak: false, provider: null, model: null, nextTransitionAt: null }, onTogglePeakAuto() {},
     models: { ok: true, allowed: [{ provider: "provA", model: "fast-1" }], allowedStatus: "ok", writable: true, roles: { PM: { pin: null, state: "default" }, Review: { pin: { provider: "provA", model: "fast-1" }, state: "manual" }, WH: { pin: null, state: "default" } }, lead: { readonly: true, route: null, note: "当前 Lead 路由暂不可读取；请在 /model 或 composer 查看（PRW 不写/不保证免费）" }, free: { ok: true, enabled: false, state: "OFF", label: "未启用（默认/手动）", kicker: "免费优先（仅 PRW 新派发子代理，本次运行；开启时验证 / 降级时每 300s 快检）", roles: { PM: { pin: null, source: "default", effective: null, verified: false, degraded: false, observed: [], note: "默认（DSH 原生默认/继承，可能收费）" }, Review: { pin: { provider: "provA", model: "fast-1" }, source: "manual", effective: { provider: "provA", model: "fast-1" }, verified: false, degraded: false, observed: [], note: "手动固定" }, WH: { pin: null, source: "default", effective: null, verified: false, degraded: false, observed: [], note: "默认（DSH 原生默认/继承，可能收费）" } }, notes: {}, candidates: [], lastFast: null, lastError: null, verifyError: null } },
     saving: false, retryMessage: "已重试：1 条", logs: [{ ts: "2026-12-28T15:10:00+08:00", actor: "lead", type: "review", message: "产物门 PASS 90.6", data: { kind: "run-record", runType: "Review", result: "pass", summary: "PASS 90.6/100", detail: "五维明细", files: ["reviews/x.md"] } }],
     logForm: { actor: "Lead", type: "decision", message: "", evidence: "" }, rulesText: "规则 A", rulesSaved: true, fbForm, fbResult: null,
@@ -236,10 +247,14 @@ test("settings page (P1+P2): 3 real switches (free PRW real, enabled when Host v
   };
   const tree = T.renderSettingsPage(m); const t = text(tree); const json = JSON.stringify(tree);
   const switches = findNodes(tree, n => n.type === "input" && n.props.role === "switch");
-  assert.equal(switches.length, 3, "exactly three real run switches");
-  assert.deepEqual(switches.map(x => x.props["aria-label"]), ["免费 PRW 开关（免费优先）", "自动推进开关", "自动上传反馈开关"]);
-  assert.equal(switches[0].props.checked, false); assert.equal(switches[0].props.disabled, false, "free PRW is a real switch when the Host view is available and writable");
-  assert.equal(switches[1].props.checked, true); assert.equal(switches[2].props.checked, true); assert.equal(switches[1].props.disabled, false);
+  assert.equal(switches.length, 4, "exactly four real run switches");
+  assert.deepEqual(switches.map(x => x.props["aria-label"]), ["自动推进开关", "自动上传反馈开关", "免费 PRW 开关", "自动错峰开关"]);
+  assert.equal(switches[0].props.checked, true); assert.equal(switches[1].props.checked, true); assert.equal(switches[1].props.disabled, false, "automatic feedback upload stays checked by default from the Host state");
+  assert.equal(switches[2].props.checked, false); assert.equal(switches[2].props.disabled, false, "free PRW single switch is real when the Host view is available and writable");
+  assert.equal(switches[3].props.checked, false, "automatic off-peak defaults to unchecked (Host auto=false)"); assert.equal(switches[3].props.disabled, false);
+  assert.equal(findNodes(tree, n => n.props && n.props["data-prw-free-switch"] === "true").length, 1, "free PRW has exactly one switch (single entry)");
+  assert.equal(findNodes(tree, n => n.props && n.props["data-prw-free-cancel"] === "true").length, 0, "no cancel/close free PRW button");
+  assert.equal(findNodes(tree, n => n.props && n.props["data-prw-free-revalidate"] === "true").length, 0, "revalidate hidden while free PRW is OFF");
   assert.equal(findNodes(tree, n => n.props && n.props["data-planned"] === "true").length, 0, "no planned rows");
   assert.equal(t.includes("规划中"), false);
   assert.ok(t.includes("免费优先（仅 PRW 新派发子代理，本次运行；开启时验证 / 降级时每 300s 快检）"), "kicker shown (free priority only for new PRW subagent dispatches this run)");
@@ -250,7 +265,11 @@ test("settings page (P1+P2): 3 real switches (free PRW real, enabled when Host v
   for (const k of ["最近自检", "正常（未注入）", "下次检查", "最近异常", "rate_limited"]) assert.ok(atxt.includes(k), "adv status has " + k);
   // main switches block: counts only (diagnostics live in backstage)
   const swBlock = findNodes(tree, n => n.props && n.props["data-prw-run-switches"] === "true")[0]; const swTxt = text(swBlock);
-  assert.ok(swTxt.includes("已上传 2") && swTxt.includes("待重试 1") && swTxt.includes("失败 1") && swTxt.includes("立即重试"));
+  assert.ok(swTxt.includes("立即重试"), "retry button stays visible only when a retry is pending");
+  const rulesBox = findNodes(tree, n => n.props && n.props["data-prw-fixed-rules"] === "true")[0];
+  assert.ok(rulesBox && rulesBox.type === "details" && rulesBox.props.open !== true, "rules & safety notes are default-collapsed");
+  const rulesTxt = text(rulesBox);
+  assert.ok(rulesTxt.includes("已上传 2") && rulesTxt.includes("待重试 1") && rulesTxt.includes("失败 1"), "upload counts live in the folded rules notes");
   for (const k of ["label 未验证", "最近错误码", "http_401", "本机凭据可用", "对账（搜索已有 Issue）", "仍未找到，我确认再新建一条（可能重复）"]) assert.ok(!swTxt.includes(k), "main area stays clean of diagnostic: " + k);
   assert.ok(!t.includes("本机凭据可用（desktop-token）") || text(findNodes(tree, n => n.props && n.props["data-prw-upload-diag"] === "true")[0]).includes("本机凭据可用"), "credentials detail only in upload diagnostics");
   // 7 prefs folded in one details
@@ -260,10 +279,10 @@ test("settings page (P1+P2): 3 real switches (free PRW real, enabled when Host v
   assert.equal(prefSelects.find(x => x.props["data-pref"] === "defaultTab").props.value, "evidence");
   const tabSel = prefSelects.find(x => x.props["data-pref"] === "defaultTab");
   const tabOpts = findNodes(tabSel, n => n.type === "option").map(o => [o.props.value, text(o)]);
-  assert.deepEqual(tabOpts, [["project", "项目进度"], ["roundtable", "圆桌"], ["evidence", "证据池"], ["settings", "设置"], ["board", "留言板"]], "default-tab select offers the 圆桌 tab too (5 options)");
+  assert.deepEqual(tabOpts, [["project", "项目进度"], ["roundtable", "圆桌"], ["evidence", "证据池"], ["settings", "设置"]], "default-tab select offers only the 4 remaining tabs (no board)");
   assert.equal(prefInputs.find(x => x.props["data-pref"] === "compact").props.checked, true);
   // fixed rules: three sentences with all required phrases
-  const rules = findNodes(tree, n => n.type === "div" && n.props["data-prw-fixed-rules"] === "true")[0]; const rtxt = text(rules);
+  const rules = findNodes(tree, n => n.type === "details" && n.props["data-prw-fixed-rules"] === "true")[0]; const rtxt = text(rules);
   for (const k of ["脱敏始终开启", "环境 + 当前项目进度摘要 + 最近 20 条日志", "证据原文/凭据不进反馈", "异常时自动生成本地反馈草稿（仅本机、始终开启）", "关闭自动上传只写本地草稿不联网、上传失败也保留本地草稿", "阻塞 / 需你决定 / 不可逆 / 付费 / 登录 / 跨系统", "最多 3 次 / 10 分钟", "本地文档打开前确认", "外链不预取", "刷新固定每 5 秒"]) assert.ok(rtxt.includes(k), "fixed rules: " + k);
   // feedback form folded with 6 fields + fixed note + no opt-out
   const fb = findNodes(tree, n => n.type === "details" && n.props["data-prw-feedback-form"] === "true")[0]; assert.ok(fb); assert.notEqual(fb.props.open, true);
@@ -276,10 +295,12 @@ test("settings page (P1+P2): 3 real switches (free PRW real, enabled when Host v
   assert.deepEqual(sels.map(x => x.props["data-prw-model-role"]), ["PM", "Review", "WH"], "exactly the three role selects carry data-prw-model-role");
   assert.equal(findNodes(mc, n => n.type === "select" && n.props["data-prw-paid-fallback-select"] === "true").length, 1, "paid fallback select is separate from the role selects");
   assert.equal(findNodes(mc, n => n.type === "select" && /Lead/.test(String(n.props["aria-label"] || ""))).length, 0, "no Lead select");
-  assert.ok(mt.includes("当前 Lead 路由暂不可读取；请在 /model 或 composer 查看（PRW 不写/不保证免费）") && mt.includes("不自动切换 Lead") && mt.includes("默认 ≠ 免费，可能收费") && mt.includes("下一次新派发生效"));
-  assert.ok(mt.includes("未启用（默认/手动）· 零扫描")); assert.ok(!mt.includes("预览版")); assert.ok(!/全员免费|永久免费|所有角色都免费|绝不转收费/.test(mt));
+  assert.ok(mt.includes("当前 Lead 路由暂不可读取；请在 DSH 原生选择器（/model 或 composer）里查看。") && mt.includes("默认 ≠ 免费，可能收费") && mt.includes("下一次新派发生效"));
+  assert.ok(!mt.includes("只读"), "Lead row drops the read-only wording");
+  assert.ok(mt.includes("未启用（默认/手动）· 零扫描")); assert.ok(!mt.includes("规划中")); assert.ok(!mt.includes("预览版")); assert.ok(!/全员免费|永久免费|所有角色都免费|绝不转收费/.test(mt));
   assert.equal(sels[0].props.value, "default"); assert.equal(sels[1].props.value, JSON.stringify({ provider: "provA", model: "fast-1" }));
-  assert.equal(text(findNodes(mc, n => n.props && n.props["data-prw-model-state"] === "Review")[0]).includes("手动固定"), true);
+  assert.equal(text(findNodes(mc, n => n.props && n.props["data-prw-model-state"] === "Review")[0]).includes("可能收费"), true, "short state for a manual pin while free PRW is off");
+  assert.ok(mt.includes("手动固定（可能收费）"), "full manual-pin chip stays in the folded model notes");
   // backstage folded: run log (derived from task run-record + watchdogLog/runtime) + upload diagnostics + log form + review rules
   const bs = findNodes(tree, n => n.type === "details" && n.props["data-prw-backstage"] === "true")[0]; assert.ok(bs); assert.notEqual(bs.props.open, true, "backstage default collapsed");
   const bt = text(bs);
@@ -290,7 +311,7 @@ test("settings page (P1+P2): 3 real switches (free PRW real, enabled when Host v
   const blocked = text(T.renderSettingsPage({ ...m, autoFeedback: { ...m.autoFeedback, tokenAvailable: false, tokenSource: null } }));
   assert.ok(blocked.includes("本机凭据不可用"));
   // disclaimer + repo footer unchanged
-  for (const k of ["免责声明（演示文案）", "禁止违法用途：诈骗、洗钱、赌博等。", "持牌专业审查", "非法律意见，发布前专业审阅", "源码：", "dsh-prw ↗"]) assert.ok(t.includes(k), "footer: " + k);
+  for (const k of ["免责声明", "禁止违法用途：诈骗、洗钱、赌博等。", "持牌专业审查", "非法律意见，发布前专业审阅", "源码：", "dsh-prw ↗"]) assert.ok(t.includes(k), "footer: " + k);
   assert.equal(findNodes(tree, n => n.type === "a" && n.props.href === "https://github.com/c27g58byzd-dev/prw").length, 1);
 });
 
@@ -328,19 +349,24 @@ test("deriveOutputChecks + renderOutputChecks: collapsed counts summary, four sh
   assert.ok(recs.length <= 100); assert.equal(recs.filter(x => x.ts === at && x.result === "normal").length, 1, "dedupe");
 });
 
-test("board page: compose + types + list + status actions + filter log (reasons only); blocked message text is shown as guidance and the draft is kept by the component", () => {
-  const m = { board: { messages: [{ id: "m1", kind: "idea", ts: "2026-12-28T10:00:00+08:00", text: "建议把开关分组再简化。", status: "new" }, { id: "m2", kind: "bug", ts: "t2", text: "证据池链接打不开。", status: "read" }], filtered: [{ ts: "t3", code: "ad", reason: "疑似广告 / 推广" }] }, boardText: "一段还被拦着的草稿", boardKind: "question", boardMsg: { ok: false, text: "未通过自动过滤：疑似广告 / 推广。没有发布，也没有保存原文。修改后可重试。" }, boardBusy: false, onBoardText() {}, onBoardKind() {}, onBoardPost() {}, onBoardStatus() {} };
-  const tree = T.renderBoardPage(m); const t = text(tree);
-  for (const k of ["留言板", "建议", "问题", "提问", "发布留言", "已发布 2 条", "新留言 1 条", "自动过滤 1 条", "标为已读", "标为已处理", "自动过滤记录", "不展示原文 · 疑似广告 / 推广", "未通过自动过滤", "没有发布，也没有保存原文", "不自动上传"]) assert.ok(t.includes(k), `board shows ${k}`);
-  const ta = findNodes(tree, n => n.type === "textarea")[0];
-  assert.ok(String(ta.props.placeholder).includes("写下你的问题或建议"), "compose placeholder present");
-  assert.equal(ta.props.value, "一段还被拦着的草稿", "blocked draft stays in the editor for editing");
-  assert.equal(ta.props.maxLength, 1000);
-  // filter records never display a raw text field
-  const filt = findNodes(tree, n => n.type === "details").map(d => JSON.stringify(d)).join("");
-  assert.ok(!filt.includes("一段还被拦着"));
+test("removed board UI: no page/state/request code in client.js; the Host board API and data stay intact; old prefs defaultTab 'board' migrates to 'project'", () => {
+  assert.equal(T.renderBoardPage, undefined, "renderBoardPage removed from the client");
+  assert.ok(!/renderBoardPage|loadBoard|postBoard|setBoardStatus|getBoard/.test(SOURCE), "no board page/state/request helpers in client.js");
+  assert.ok(!SOURCE.includes("留言板"), "no board UI copy in client.js");
+  assert.ok(!SOURCE.includes("data-prw-page': 'board"), "no board page marker");
+  assert.deepEqual(T.TAB_IDS, ["project", "roundtable", "evidence", "settings"]);
+  // legacy persisted defaultTab 'board' is migrated on read, never selected as a tab
+  const store = { "dsh-prw.ui-prefs.v1": JSON.stringify({ defaultTab: "board" }) };
+  globalThis.localStorage = { getItem: (k) => store[k] ?? null, setItem: (k, v) => { store[k] = v; } };
+  assert.equal(T.loadPrefs().defaultTab, "project");
+  delete globalThis.localStorage;
+  // backend board API/data are preserved (not part of the UI removal)
+  const idx = fs.readFileSync(path.join(HERE, "..", "index.js"), "utf8");
+  assert.ok(idx.includes("/api/prw-progress/board"), "backend board route retained");
+  assert.ok(fs.existsSync(path.join(HERE, "..", "lib", "prw-board.mjs")), "backend board module retained");
+  // community entry now lives in Settings only
+  assert.ok(SOURCE.includes("data-prw-contact-section") && !SOURCE.includes("renderBoardPage"));
 });
-
 
 test("project page: direct tasks under a phase render as task rows (not as empty parallel groups): status text, data-task-status and steps present", () => {
   const plan = [{ id: "p1", type: "phase", title: "阶段 1", children: [

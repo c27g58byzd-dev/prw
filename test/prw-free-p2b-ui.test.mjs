@@ -86,40 +86,43 @@ const degradedFree = () => freeView({ enabled: true, state: "DEGRADED_FAST_WATCH
 const verifyingFree = () => freeView({ enabled: true, state: "VERIFYING_RECOVERY", roles: { PM: autoRole(), Review: roleEntry("Review", { pin: { ...CAND_ROUTE }, source: "manual", effective: { ...CAND_ROUTE }, verified: false, degraded: true }), WH: autoRole() }, pendingVerify: { kind: "manual", role: "Review", provider: CAND_ROUTE.provider, model: CAND_ROUTE.model, startedAt: AT + 4000 }, candidates: [{ provider: CAND_ROUTE.provider, model: CAND_ROUTE.model, parametersB: 120, probeState: "ok", at: AT + 2000 }] });
 const failedFree = () => freeView({ enabled: false, state: "OFF", lastError: { code: "free_no_qualified_models", message: "本次完整检测没有合格免费模型", at: AT + 5000, roles: ["PM"], blocked: [{ provider: "provA", model: "free-1", role: "PM", reason: "http_429" }], allowedStatus: "ok" } });
 
-test("OFF: real switch is unchecked and enableable (when writable), zero-scan banner, revalidate/cancel disabled, kicker and honest notes present", () => {
+test("OFF: single real switch is unchecked and enableable (when writable), zero-scan banner, revalidate hidden, no cancel button, kicker and honest notes present", () => {
   const tree = render(modelsFor(freeView()));
-  const s = sw(tree); assert.equal(s.props.checked, false); assert.equal(s.props.disabled, false); assert.equal(s.props["aria-label"], "免费 PRW 开关（免费优先）");
+  const s = sw(tree); assert.equal(s.props.checked, false); assert.equal(s.props.disabled, false); assert.equal(s.props["aria-label"], "免费 PRW 开关");
   assert.equal(typeof s.props.onChange, "function");
   assert.ok(text(bannerOf(tree)).includes("未启用（默认/手动）· 零扫描"));
-  assert.equal(btn(tree, "data-prw-free-revalidate").props.disabled, true, "OFF cannot revalidate (no scanning/verification)");
-  assert.equal(btn(tree, "data-prw-free-cancel").props.disabled, true, "nothing to cancel when OFF");
+  assert.equal(btn(tree, "data-prw-free-revalidate"), undefined, "OFF does not render revalidate (no scanning/verification)");
+  assert.equal(btn(tree, "data-prw-free-cancel"), undefined, "the cancel/close button is removed");
+  assert.equal(find(tree, n => n.props && n.props["data-prw-free-switch"] === "true").length, 1, "exactly one free PRW switch (single entry)");
   assert.equal(text(kickerOf(tree)), KICKER);
   const all = text(tree);
   for (const k of ["FREE_SILENT 期间 provider 可能静默转收费", "快检不是计费监控，不承诺长期免费", "不保证 Lead 免费", "不替换手动 pin", "不静默回落默认付费", "自动推进看门狗不扫免费", "OFF 下不扫描、不验证、不设定时"]) assert.ok(all.includes(k), "honest notes include: " + k);
   assert.ok(all.includes("默认未验证 · 可能收费"), "OFF default roles are honestly labelled not verified / may cost");
 });
 
-test("DETECTING_FULL: switch checked, no free claim, auto roles show detection-blocked chips, revalidate disabled / cancel enabled", () => {
+test("DETECTING_FULL: switch checked, no free claim, auto roles show detection-blocked chips, revalidate disabled, no cancel button", () => {
   const tree = render(modelsFor(detectingFree()));
   assert.equal(sw(tree).props.checked, true);
-  const b = text(bannerOf(tree)); assert.ok(b.includes("完整检测中…（尚未验证，不宣称免费；可取消）")); assert.ok(!b.includes("免费优先已生效"));
-  for (const role of ["PM", "Review", "WH"]) { const t = text(roleState(tree, role)); assert.ok(t.includes("（检测中，未分配）") && t.includes("检测中·未验证（新派发暂被阻止）"), `role ${role}: ${t}`); }
+  const b = text(bannerOf(tree)); assert.ok(b.includes("完整检测中…（尚未验证，不宣称免费）")); assert.ok(!b.includes("免费优先已生效"));
+  for (const role of ["PM", "Review", "WH"]) { const t = text(roleState(tree, role)); assert.ok(t.includes("（检测中，未分配）") && t.includes("降级"), `role ${role} short state: ${t}`); }
+  assert.ok(text(tree).includes("检测中·未验证（新派发暂被阻止）"), "full detection-blocked chip stays available in the folded model notes");
   assert.equal(btn(tree, "data-prw-free-revalidate").props.disabled, true, "revalidate is single-flight; disabled while detecting");
-  assert.equal(btn(tree, "data-prw-free-cancel").props.disabled, false, "cancel is always available while enabled");
+  assert.equal(btn(tree, "data-prw-free-cancel"), undefined, "no cancel button (removed single-entry cleanup)");
   assert.ok(!text(tree).includes("已验证免费（本次运行"));
 });
 
 test("FREE_SILENT: banner shows silent zero-scan with verified time; auto roles show real effective route + verified chip; buttons call real handlers", () => {
   let calls = [];
-  const handlers = { onRevalidateFreePrw: () => calls.push("revalidate"), onCancelFreePrw: () => calls.push("cancel"), onToggleFreePrw: (v) => calls.push("toggle:" + v) };
+  const handlers = { onRevalidateFreePrw: () => calls.push("revalidate"), onToggleFreePrw: (v) => calls.push("toggle:" + v) };
   const tree = render(modelsFor(silentFree()), { handlers });
   assert.equal(sw(tree).props.checked, true);
   const b = text(bannerOf(tree)); assert.ok(b.includes("免费优先已生效 · 静默：零扫描/无定时") && b.includes("验证时间"), b);
-  for (const role of ["PM", "Review", "WH"]) { const t = text(roleState(tree, role)); assert.ok(t.includes("provA / free-1") && t.includes("免费自动分配·已验证免费（本次运行；仅新派发）"), `role ${role}: ${t}`); assert.ok(!t.includes("检测中")); }
+  for (const role of ["PM", "Review", "WH"]) { const t = text(roleState(tree, role)); assert.ok(t.includes("provA / free-1") && t.includes("已验证"), `role ${role} short state: ${t}`); assert.ok(!t.includes("检测中")); }
+  assert.ok(text(tree).includes("免费自动分配·已验证免费（本次运行；仅新派发）"), "full verified-free chip stays in the folded model notes");
   const rv = btn(tree, "data-prw-free-revalidate"); assert.equal(rv.props.disabled, false, "FREE_SILENT may ask for explicit revalidate (Host decides if there is a target)");
-  assert.equal(btn(tree, "data-prw-free-cancel").props.disabled, false);
-  rv.props.onClick(); btn(tree, "data-prw-free-cancel").props.onClick(); sw(tree).props.onChange({ target: { checked: false } });
-  assert.deepEqual(calls, ["revalidate", "cancel", "toggle:false"]);
+  assert.equal(btn(tree, "data-prw-free-cancel"), undefined, "cancel button removed");
+  rv.props.onClick(); sw(tree).props.onChange({ target: { checked: false } });
+  assert.deepEqual(calls, ["revalidate", "toggle:false"]);
   assert.ok(text(tree).includes("静默中：零扫描、无定时；Lead 仍可能收费，不触发检测。provider 若中途静默转收费，本状态不会知道。"));
   assert.equal(find(tree, n => n.props && n.props["data-prw-free-candidate"]).length, 0, "no fabricated candidates");
 });
@@ -130,9 +133,10 @@ test("DEGRADED_FAST_WATCH: manual non-qualified pin coexists with auto-verified 
   const tree = render(modelsFor(degradedFree()), { handlers });
   const b = text(bannerOf(tree)); assert.ok(b.includes("降级 · 每 300s 快检（仅已验证角色免费）") && b.includes("下次快检"), b);
   const pm = text(roleState(tree, "PM")), rv = text(roleState(tree, "Review")), wh = text(roleState(tree, "WH"));
-  assert.ok(pm.includes("provA / free-1") && pm.includes("免费自动分配·已验证免费（本次运行；仅新派发）"), pm);
-  assert.ok(wh.includes("免费自动分配·已验证免费（本次运行；仅新派发）"), wh);
-  assert.ok(rv.includes("provA / paid-1") && rv.includes("手动固定·非已验证免费（按手动 pin 派发；触发降级）"), rv);
+  assert.ok(pm.includes("provA / free-1") && pm.includes("已验证"), pm);
+  assert.ok(wh.includes("已验证"), wh);
+  assert.ok(rv.includes("provA / paid-1") && rv.includes("降级"), rv);
+  assert.ok(text(tree).includes("免费自动分配·已验证免费（本次运行；仅新派发）") && text(tree).includes("手动固定·非已验证免费（按手动 pin 派发；触发降级）"), "full role chips stay in the folded model notes");
   const fast = text(find(tree, n => n.props && n.props["data-prw-free-fast-watch"] === "true")[0]);
   for (const k of ["快检（仅降级态）", "openrouter=candidate", "opencode-go=unknown", "存在 unknown（不当作无免费）", "累计快检 2 次", "不授予 verified、不替换手动 pin"]) assert.ok(fast.includes(k), "fast line: " + k);
   assert.ok(text(find(tree, n => n.props && n.props["data-prw-free-candidate"] === "provA|free-2")[0]).includes("probe ok · 120B；仅提示，不授予 verified"));
@@ -143,19 +147,21 @@ test("DEGRADED_FAST_WATCH: manual non-qualified pin coexists with auto-verified 
   assert.equal(adopt[0].props.disabled, false);
   adopt[0].props.onClick(); assert.deepEqual(calls, [["Review", { provider: "provA", model: "free-2" }]]);
   assert.equal(btn(tree, "data-prw-free-revalidate").props.disabled, false);
-  assert.equal(btn(tree, "data-prw-free-cancel").props.disabled, false);
+  assert.equal(btn(tree, "data-prw-free-cancel"), undefined);
   assert.ok(text(panelOf(tree)).includes("复验失败（未授予 verified；保持当前 pin/降级，不付费兜底）"));
   const failedChip = render(modelsFor(freeView({ ...degradedFree(), manualVerifyFailures: { Review: "http_429" } })));
-  assert.ok(text(roleState(failedChip, "Review")).includes("验证失败：http_429"), "manual verification failure reason is shown honestly");
+  assert.ok(text(roleState(failedChip, "Review")).includes("降级"), "short state shows degraded");
+  assert.ok(text(failedChip).includes("验证失败：http_429"), "manual verification failure reason stays available in the folded notes (honest)");
 });
 
-test("VERIFYING_RECOVERY: shows pending target and recovery-not-active banner; revalidate disabled while single-flight, cancel still enabled", () => {
+test("VERIFYING_RECOVERY: shows pending target and recovery-not-active banner; revalidate disabled while single-flight, no cancel button", () => {
   const tree = render(modelsFor(verifyingFree()));
   const b = text(bannerOf(tree)); assert.ok(b.includes("恢复验证中（定向完整复验，不复用旧 smoke；尚未生效）") && b.includes("目标：Review"), b);
-  const rv = text(roleState(tree, "Review")); assert.ok(rv.includes("provA / free-2") && rv.includes("手动固定·非已验证免费（按手动 pin 派发；触发降级）"), rv);
-  assert.ok(text(roleState(tree, "PM")).includes("免费自动分配·已验证免费"));
+  const rv = text(roleState(tree, "Review")); assert.ok(rv.includes("provA / free-2") && rv.includes("降级"), rv);
+  assert.ok(text(roleState(tree, "PM")).includes("已验证"));
+  assert.ok(text(tree).includes("手动固定·非已验证免费（按手动 pin 派发；触发降级）"), "full role chip in folded notes");
   assert.equal(btn(tree, "data-prw-free-revalidate").props.disabled, true);
-  assert.equal(btn(tree, "data-prw-free-cancel").props.disabled, false);
+  assert.equal(btn(tree, "data-prw-free-cancel"), undefined);
   assert.ok(!text(tree).includes("免费优先已生效"));
 });
 
@@ -165,10 +171,11 @@ test("enable failure: stays OFF/unchecked, shows lastError code/cause/blocked/ro
   const b = text(bannerOf(tree)); assert.ok(b.includes("未生效 / 开启失败（保持 OFF，不宣称免费）"), b);
   const err = text(find(tree, n => n.props && n.props["data-prw-free-last-error"] === "true")[0]);
   for (const k of ["开启失败：本次完整检测没有合格免费模型", "free_no_qualified_models", "未覆盖角色：PM", "provA/free-1 http_429"]) assert.ok(err.includes(k), "lastError: " + k);
-  assert.ok(text(find(tree, n => n.props && n.props["data-prw-free-switch-state"] === "true")[0]).includes("未生效/失败"));
+  assert.ok(text(find(tree, n => n.props && n.props["data-prw-free-switch-state"] === "true")[0]).includes("开启失败"));
   assert.ok(text(tree).includes("旧 status.freePrw 标记·未生效（不产生活动计划，以当前免费状态为准）"), "legacy flag is explicitly non-active");
   assert.ok(!text(tree).includes("免费优先已生效"));
-  for (const role of ["PM", "Review", "WH"]) assert.ok(text(roleState(tree, role)).includes("默认未验证 · 可能收费"));
+  for (const role of ["PM", "Review", "WH"]) assert.ok(text(roleState(tree, role)).includes("默认"));
+  assert.ok(text(tree).includes("默认未验证 · 可能收费"), "full default/unverified chip stays in the folded notes");
 });
 
 test("old status.freePrw never drives the switch: enabled derives only from md.free.enabled; status.freePrw=false + enabled FREE_SILENT still active", () => {
@@ -182,12 +189,13 @@ test("old status.freePrw never drives the switch: enabled derives only from md.f
   assert.ok(!text(on).includes("旧 status.freePrw 标记·未生效"));
 });
 
-test("Lead is read-only: shows real observed route + note, never renders a Lead model select; PM/Review/WH selects remain", () => {
+test("Lead row: real observed route + one native-selector sentence; no 'read-only' wording, no Lead select; PM/Review/WH selects remain", () => {
   const tree = render(modelsFor(silentFree(), { lead: { readonly: true, route: { provider: "provB", model: "lead-paid" }, at: AT, source: "model.current", note: LEAD_NOTE } }));
   const card = find(tree, n => n.props && n.props["data-prw-model-card"] === "true")[0];
   const ct = text(card);
-  assert.ok(ct.includes("DSH 当前实际路由（只读）：provB / lead-paid"), "real Lead route shown");
-  assert.ok(ct.includes(LEAD_NOTE), "Lead note shown");
+  assert.ok(ct.includes("provB / lead-paid"), "real Lead route shown");
+  assert.ok(ct.includes("在 DSH 原生选择器（/model 或 composer）里改。"), "one native-selector sentence shown");
+  assert.ok(!ct.includes("只读"), "no read-only wording in the Lead row");
   assert.equal(find(card, n => n.type === "select" && /Lead/.test(String(n.props["aria-label"] || ""))).length, 0, "no Lead select");
   assert.deepEqual(find(card, n => n.type === "select" && n.props["data-prw-model-role"]).map(x => x.props["data-prw-model-role"]), ["PM", "Review", "WH"], "role selects keep their order; the paid fallback select is not one of them");
   assert.equal(find(card, n => n.type === "select" && n.props["data-prw-paid-fallback-select"] === "true").length, 1, "paid fallback select renders inside the model card");
@@ -207,8 +215,8 @@ test("missing / errored / unknown free view: honest unavailable state, switch + 
     assert.equal(s.props.checked, false, name + ": not checked");
     assert.equal(s.props.disabled, true, name + ": free switch disabled when state is unavailable/unknown");
     assert.ok(text(bannerOf(tree)).includes("免费状态不可用/未知（以插件宿主返回为准）"), name + ": honest banner");
-    assert.equal(btn(tree, "data-prw-free-revalidate").props.disabled, true, name + ": revalidate disabled");
-    assert.equal(btn(tree, "data-prw-free-cancel").props.disabled, true, name + ": cancel disabled");
+    assert.equal(btn(tree, "data-prw-free-revalidate"), undefined, name + ": no revalidate when unavailable");
+    assert.equal(btn(tree, "data-prw-free-cancel"), undefined, name + ": no cancel button");
     const all = text(tree);
     assert.ok(!all.includes("免费优先已生效"), name + ": no active claim");
     assert.ok(!all.includes("免费自动分配·已验证免费"), name + ": no fake verified role");
@@ -217,12 +225,12 @@ test("missing / errored / unknown free view: honest unavailable state, switch + 
   }
   const ro = render(modelsFor(degradedFree(), { writable: false }));
   assert.equal(sw(ro).props.disabled, true, "read-only session (child) cannot toggle free PRW");
-  assert.equal(btn(ro, "data-prw-free-cancel").props.disabled, true);
+  assert.equal(btn(ro, "data-prw-free-cancel"), undefined);
   assert.equal(btn(ro, "data-prw-free-revalidate").props.disabled, true);
   assert.equal(find(ro, n => n.props && n.props["data-prw-free-adopt"])[0].props.disabled, true, "adopt disabled when not writable");
   assert.equal(find(ro, n => n.type === "select" && n.props["data-prw-model-role"]).every(x => x.props.disabled === true), true);
   const busy = render(modelsFor(silentFree()), { saving: true });
-  assert.equal(sw(busy).props.disabled, true); assert.equal(btn(busy, "data-prw-free-cancel").props.disabled, true); assert.equal(btn(busy, "data-prw-free-revalidate").props.disabled, true);
+  assert.equal(sw(busy).props.disabled, true); assert.equal(btn(busy, "data-prw-free-cancel"), undefined); assert.equal(btn(busy, "data-prw-free-revalidate").props.disabled, true);
 });
 
 test("forbidden wording / demo-only data never appear in any rendered state; local freeError (mapped action error) is shown as status", () => {
@@ -235,24 +243,27 @@ test("forbidden wording / demo-only data never appear in any rendered state; loc
     assert.ok(all.includes("FREE_SILENT 期间 provider 可能静默转收费"), name + ": silent blind spot disclosed");
     assert.ok(!all.includes("data-free2-scene"), name + ": no demo scene controls");
   }
-  const err = render(modelsFor(silentFree()), { freeError: T.FREE_ACTION_ERRORS.free_no_revalidate_target });
+  const err = render(modelsFor(silentFree()), { freeError: T.makeT("zh")(T.FREE_ACTION_ERRORS.free_no_revalidate_target) });
   assert.ok(text(find(err, n => n.props && n.props["data-prw-free-error"] === "true")[0]).includes("没有需要重新验证的目标（当前选择已验证或无可复验目标）"));
-  assert.equal(T.FREE_ACTION_ERRORS.free_prw_not_enabled, "免费 PRW 未启用：请先开启（OFF 下不扫描、不验证）");
-  assert.ok(T.FREE_ACTION_ERRORS.free_verify_in_progress.includes("进行中"));
-  assert.ok(T.FREE_ACTION_ERRORS.model_not_allowed.includes("allowedModels"));
+  assert.equal(T.makeT("zh")(T.FREE_ACTION_ERRORS.free_prw_not_enabled), "免费 PRW 未启用");
+  assert.ok(T.makeT("zh")(T.FREE_ACTION_ERRORS.free_verify_in_progress).includes("进行中"));
+  assert.ok(T.makeT("zh")(T.FREE_ACTION_ERRORS.model_not_allowed).includes("allowedModels"));
+  // English mapped errors (localized at render time)
+  assert.equal(T.makeT("en")(T.FREE_ACTION_ERRORS.free_prw_not_enabled), "Free PRW is not enabled");
+  assert.ok(T.makeT("en")(T.FREE_ACTION_ERRORS.model_not_allowed).includes("allowedModels"));
 });
 
-test("other settings areas unchanged: three switches, 7 prefs folded, fixed rules, feedback form folded, backstage folded, disclaimer and repo footer still render", () => {
+test("other settings areas unchanged: four switches, 7 prefs folded, fixed rules, feedback form folded, backstage folded, disclaimer and repo footer still render", () => {
   const tree = render(modelsFor(silentFree()));
   const switches = find(tree, n => n.type === "input" && n.props.role === "switch");
-  assert.equal(switches.length, 3);
+  assert.equal(switches.length, 4, "auto-advance, automatic feedback upload, free PRW, automatic off-peak");
   const prefs = find(tree, n => n.type === "details" && n.props["data-prw-display-prefs"] === "true")[0]; assert.ok(prefs); assert.notEqual(prefs.props.open, true);
   assert.equal(find(tree, n => n.type === "input" && n.props["data-pref"]).length, 5);
   assert.equal(find(tree, n => n.type === "select" && n.props["data-pref"]).length, 2);
   assert.ok(find(tree, n => n.props && n.props["data-prw-fixed-rules"] === "true")[0]);
   assert.ok(find(tree, n => n.type === "details" && n.props["data-prw-feedback-form"] === "true")[0]);
   assert.ok(find(tree, n => n.type === "details" && n.props["data-prw-backstage"] === "true")[0]);
-  assert.ok(text(tree).includes("免责声明（演示文案）") && text(tree).includes("dsh-prw ↗"));
+  assert.ok(text(tree).includes("免责声明") && text(tree).includes("dsh-prw ↗"));
   assert.equal(find(tree, n => n.type === "a" && n.props.href === "https://github.com/c27g58byzd-dev/prw").length, 1);
 });
 

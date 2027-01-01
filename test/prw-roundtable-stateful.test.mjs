@@ -92,6 +92,7 @@ function mockApi() {
       case "/api/prw-progress/task": return resp(200, TASK_DETAIL);
       case "/api/prw-progress/evidence": return resp(200, { ok: true, manifest: { status: "ok", errors: [] }, summaries: { status: "ok", count: 0, errors: [] }, items: [] });
       case "/api/prw-progress/board": return resp(200, { ok: true, messages: [], filtered: [] });
+      case "/api/prw-progress/peak": return resp(200, { ok: true, auto: false, writable: true, isPeak: false, provider: null, model: null, nextTransitionAt: null });
       case "/api/prw-progress/auto-advance": return resp(200, { ok: true, enabled: false, managed: false, ledger: { retiredCount: 0 } });
       case "/api/prw-progress/auto-feedback": return resp(200, { ok: true, enabled: false, stats: {}, records: [] });
       case "/api/prw-progress/models": return resp(200, { ok: true, rootKey: "root", writable: st.writable, allowed: [], allowedStatus: "ok", roles: { PM: { pin: null, state: "default" }, Review: { pin: null, state: "default" }, WH: { pin: null, state: "default" } }, lead: { readonly: true, route: null, note: "" }, free: { state: "OFF", enabled: false, kicker: "免费优先（仅 PRW 新派发子代理，本次运行；开启时验证 / 降级时每 300s 快检）", roles: { PM: { pin: null, state: "default" }, Review: { pin: null, state: "default" }, WH: { pin: null, state: "default" } }, lead: { readonly: true, route: null, note: "" } } });
@@ -141,13 +142,13 @@ async function openRoundtable(m) {
 }
 const refresh = async (m, tree) => { byText(tree, "button", "刷新").props.onClick(); return await m.rt.settle(20); };
 
-test("stateful roundtable: after consent 5 tabs (incl 圆桌); opening the tab renders real GET seats view; no writes on render; defaults locked", async () => {
+test("stateful roundtable: after consent 4 tabs (incl 圆桌, no board); opening the tab renders real GET seats view; no writes on render; defaults locked", async () => {
   const origFetch = globalThis.fetch; let m = null;
   try {
     const st = mockApi();
     m = await mount(st);
     const tabs = find(m.settled, n => n.props && n.props.role === "tab").map(t => text(t));
-    assert.deepEqual(tabs, ["项目进度", "圆桌", "证据池", "设置", "留言板"]);
+    assert.deepEqual(tabs, ["项目进度", "圆桌", "证据池", "设置"]);
     let tree = await openRoundtable(m);
     assert.equal(find(tree, n => n.props && n.props["data-prw-page"] === "roundtable").length, 1);
     const gets = st.seatGets();

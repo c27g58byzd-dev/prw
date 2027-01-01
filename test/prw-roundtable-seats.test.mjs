@@ -25,7 +25,7 @@ const expectCode = (fn, code, status) => {
 test("defaults: exactly 6 frozen seats in order, Lead hosts but is not a seat, no old seat names", () => {
   assert.equal(DEFAULT_SEATS.length, 6);
   assert.deepEqual(DEFAULT_SEATS.map((s) => s.id), ["proposal", "safety", "user", "challenge", "split", "cost"]);
-  assert.deepEqual(DEFAULT_SEATS.map((s) => s.name), ["方案席", "安全", "用户视角", "质疑席", "任务划分席", "成本"]);
+  assert.deepEqual(DEFAULT_SEATS.map((s) => s.name), ["Proposal seat", "Safety", "User perspective", "Challenge seat", "Task-split seat", "Cost"], "Host default seats are English canonical");
   assert.deepEqual([...DEFAULT_SEAT_IDS], DEFAULT_SEATS.map((s) => s.id));
   assert.equal(Object.isFrozen(DEFAULT_SEATS), true);
   for (const s of DEFAULT_SEATS) {
@@ -33,8 +33,8 @@ test("defaults: exactly 6 frozen seats in order, Lead hosts but is not a seat, n
     assert.ok(s.angle && s.desc && s.prompt, s.id + " has angle/desc/prompt");
     assert.ok(!OLD_TERMS.test(s.name + s.angle + s.desc + s.prompt), s.id + " carries no old seat name");
   }
-  assert.equal(ROUNDTABLE_HOST.name, "Lead"); assert.equal(ROUNDTABLE_HOST.role, "主持人");
-  assert.ok(ROUNDTABLE_HOST.note.includes("不替代方案席起草") && ROUNDTABLE_HOST.note.includes("不负责挑错"));
+  assert.equal(ROUNDTABLE_HOST.name, "Lead"); assert.equal(ROUNDTABLE_HOST.role, "Host");
+  assert.ok(ROUNDTABLE_HOST.note.includes("does not draft for the Proposal seat") && ROUNDTABLE_HOST.note.includes("does not hunt for objections"));
   assert.ok(!DEFAULT_SEATS.some((s) => s.name === "主持人" || s.id === "host"));
   assert.equal(SEATS_SCHEMA_VERSION, 1);
   assert.deepEqual([...SEAT_KINDS], ["proposal", "objection", "response", "revision", "note", "cost_question", "cost_response", "minimal_evidence"]);
@@ -43,8 +43,8 @@ test("defaults: exactly 6 frozen seats in order, Lead hosts but is not a seat, n
   const cost = DEFAULT_SEATS.find((s) => s.id === "cost");
   assert.ok(cost, "cost seat exists");
   assert.equal(cost.id, "cost");
-  assert.ok(cost.desc.includes("压轴") && cost.desc.includes("最小可实现动作"), "cost desc has 压轴/最小可实现动作审查");
-  assert.ok(cost.prompt.includes("压轴") && cost.prompt.includes("不可再精简"), "cost prompt has 压轴/不可再精简");
+  assert.ok(cost.desc.includes("Final review") && cost.desc.includes("minimal achievable action"), "cost desc is English canonical (final review / minimal achievable action)");
+  assert.ok(cost.prompt.includes("Last (after other seats speak)") && cost.prompt.includes("no further reduction"), "cost prompt is English canonical (last / no further reduction)");
 });
 
 test("validateSeatFields: required fields, lengths, control chars, prompt optional (newline allowed), unknown fields ignored", () => {
@@ -64,7 +64,7 @@ test("validateSeatFields: required fields, lengths, control chars, prompt option
   assert.equal(validateSeatFields({ name: "法务", angle: "合规", prompt: "a\nb\tc" }).ok, false, "tab is rejected in prompt (only newline allowed)");
   assert.equal(validateSeatFields({ name: "法务", angle: "合规", prompt: "a\nb" }).ok, true);
   assert.equal(validateSeatFields(null).ok, false);
-  assert.equal(derivePrompt("法务", "合规"), "只从本席（法务：合规）视角充分提出有证据的意见，不替其他席位权衡；不替代任何默认席位职责；按成本席要求提交不可再精简证据。");
+  assert.equal(derivePrompt("法务", "合规"), "From this seat's perspective (法务: 合规), raise evidence-backed opinions; do not trade off other seats; do not replace any default seat's duties; submit non-reducible evidence as required by the Cost seat.");
 });
 
 test("applySeatAction: add/toggle/remove only; ids, derived prompt, revision; update/unknown rejected; defaults immutable", () => {
@@ -76,7 +76,7 @@ test("applySeatAction: add/toggle/remove only; ids, derived prompt, revision; up
   assert.match(rec.id, /^custom-[0-9a-f]{8}$/);
   assert.equal(rec.name, "法务"); assert.equal(rec.angle, "合规"); assert.equal(rec.enabled, true);
   assert.equal(rec.prompt, derivePrompt("法务", "合规"));
-  assert.ok(rec.prompt.includes("不替其他席位权衡") && rec.prompt.includes("按成本席要求提交不可再精简证据"), "custom default prompt carries own-perspective + minimal-evidence duty");
+  assert.ok(rec.prompt.includes("do not trade off other seats") && rec.prompt.includes("non-reducible evidence as required by the Cost seat"), "custom default prompt carries own-perspective + minimal-evidence duty (English canonical)");
   assert.equal(rec.createdAt, "T1"); assert.equal(rec.updatedAt, "T1");
   assert.deepEqual(Object.keys(c1).sort(), ["custom", "revision", "schemaVersion", "updatedAt"]);
   // prompt provided is kept verbatim (trimmed)
@@ -139,7 +139,7 @@ test("seats config persistence: missing => defaults; atomic write round-trips; n
     JSON.stringify({ schemaVersion: 1, revision: 0, custom: [] }), JSON.stringify({ schemaVersion: 1, revision: 1 }),
     JSON.stringify({ schemaVersion: 1, revision: 1, custom: {} }), JSON.stringify({ schemaVersion: 1, revision: 1, custom: [null] }),
     JSON.stringify({ schemaVersion: 1, revision: 1, custom: [{ id: "custom-1", name: "a", angle: "b", prompt: "", enabled: true }] }),
-    JSON.stringify({ schemaVersion: 1, revision: 1, custom: [{ id: "custom-11111111", name: "安全", angle: "b", prompt: "", enabled: true }] }),
+    JSON.stringify({ schemaVersion: 1, revision: 1, custom: [{ id: "custom-11111111", name: "Safety", angle: "b", prompt: "", enabled: true }] }),
     JSON.stringify({ schemaVersion: 1, revision: 1, custom: [{ id: "custom-11111111", name: "a", angle: "b", prompt: "", enabled: "yes" }] }),
     JSON.stringify({ schemaVersion: 1, revision: 1, custom: [{ id: "custom-11111111", name: "a", angle: "b", prompt: "", enabled: true }, { id: "custom-11111111", name: "c", angle: "d", prompt: "", enabled: true }] }),
     JSON.stringify({ schemaVersion: 1, revision: 1, custom: [{ id: "custom-11111111", name: "a\u0000", angle: "b", prompt: "", enabled: true }] }),

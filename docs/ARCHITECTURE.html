@@ -93,6 +93,8 @@
     </div>
   </header>
 
+  <div class="note"><b>0.6.0 现状（2027-01-01，已发布 npm latest 与 beta，未发布 GitHub release；0.5.1 为上一版历史）：</b>后端已提交 intake 会话新鲜度（≤9 fresh 不得建议新开 / ≥10 not-fresh / unknown 保守）、峰值/谷值错峰（auto 默认 false；峰值首次询问三选项；auto=true 静默暂停、谷值恢复）、上下文达阈值自动搬家（默认 1,000,000 tokens；HANDOFF.md 9 节 + HANDOFF.json；新会话按 YYYYMMDD/a–z 命名、旧会话保留、失败留旧并提示、仅 PRW 根；不自动切换前端界面）、免费 PRW provider 刷新；API <code>/api/prw-progress/peak</code>、<code>/api/prw-progress/handoff</code>；CLI <code>prw-session-fresh</code> / <code>prw-peak</code> / <code>prw-context-handoff</code>。本次已实现双语侧栏 + 0.6.0 UI 精简（4 页签/留言板 UI 移除/联系方式进设置/自动错峰复选框/单按钮语言切换/状态双语/去啰嗦折叠/::selection 修复/FS 字号层级；字体 Noto Sans SC，SIL OFL 1.1，随包同源提供）与 Host 字体路由 <code>/api/prw-progress/fonts/noto-sans-sc.woff2</code>。<b>Phase 2 未做 UI</b>：峰值提示条、搬家设置与自动切换会话；真实桌面端到端未验证（含真实桌面逐项点击/字体视觉走查）。下方图为 2026-12-27 历史架构内容，详见 docs/ARCHITECTURE.md 顶部「0.6.0 当前状态」。</div>
+
   <main id="board" contenteditable="false" spellcheck="false">
 
     <section class="section roundtable">

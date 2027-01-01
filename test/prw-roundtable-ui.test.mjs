@@ -86,10 +86,14 @@ test("default view: 6 fixed seats in order (locked checkboxes, no remove buttons
     assert.equal(removeOf(tree, id), undefined, "default seat has no remove button");
     assert.equal(statusOf(tree, id).props.children, "固定参与");
     const card = find(tree, n => n.props && n.props["data-rt-card"] === id)[0];
-    const ct = text(card); assert.ok(ct.includes(name)); assert.ok(ct.includes("默认 · 固定")); assert.ok(ct.includes("角度："));
+    const ct = text(card); assert.ok(ct.includes(name)); assert.ok(ct.includes("默认 · 固定")); assert.ok(!ct.includes("角度："), "angle/prompt folded out of the visible seat card");
   }
   const host = byAttr(tree, "data-rt-host");
   assert.ok(text(host).includes("主持人：Lead")); assert.ok(text(host).includes("不替代方案席起草")); assert.ok(text(host).includes("不负责挑错"));
+  // long descriptions live in the default-collapsed notes (still reachable)
+  const rtNotes = find(tree, n => n.props && n.props["data-prw-rt-notes"] === "true")[0];
+  assert.ok(rtNotes && rtNotes.type === "details" && rtNotes.props.open !== true, "roundtable notes default-collapsed");
+  assert.ok(text(rtNotes).includes("角度：") && text(rtNotes).includes("发言顺序：") && text(rtNotes).includes("冻结条件（硬门槛）：") && text(rtNotes).includes("已选择 6 席参与下一轮圆桌"));
   const summary = text(byAttr(tree, "data-rt-summary"));
   assert.ok(summary.includes("已选择 6 席参与下一轮圆桌"), summary); assert.ok(summary.includes("成本压轴"), summary); assert.ok(summary.includes("主持人 Lead")); assert.ok(summary.includes("尚无圆桌记录（待命）"));
   assert.ok(text(tree).includes("成本压轴"), "hint mentions cost 压轴"); assert.ok(text(tree).includes("主持人由 Lead 兼任，不占默认席位")); assert.ok(text(tree).includes("自定义席位可新增、停用或移除（排在成本席之前）"));
@@ -114,7 +118,17 @@ test("custom seats: tags, checked/enabled checkboxes, status, remove buttons wit
   const legal = customSeat();
   const off = customSeat({ id: "custom-22222222", name: "运维", angle: "可运维性", enabled: false });
   const tree = render({ custom: [legal, off], handlers: { onToggleSeat: (id, en) => calls.push(["toggle", id, en]), onRemoveSeat: (id) => calls.push(["remove", id]) } });
-  assert.deepEqual(cardIds(tree), ["proposal", "safety", "user", "challenge", "split", legal.id, off.id, "cost"], "custom seats render before cost");
+  assert.deepEqual(cardIds(tree), ["proposal", "safety", "user", "challenge", "split", "cost", legal.id, off.id], "6 default seats sit in the folded default group; custom seats render separately (visible)");
+  // default seats: one default-collapsed group with a "默认席位（6）" summary; click to expand shows the 6 rows
+  const grp = find(tree, n => n.props && n.props["data-rt-default-group"] === "true")[0];
+  assert.ok(grp && grp.type === "details" && grp.props.open !== true, "default seats group is a default-collapsed details");
+  const grpSummary = find(grp, n => n.type === "summary")[0];
+  assert.ok(grpSummary && text(grpSummary).includes("默认席位（6）"), "default seats summary names the count");
+  assert.equal(find(grp, n => n.props && n.props["data-rt-card"]).length, 6, "all 6 default seat cards live inside the collapsed group");
+  const customList = find(tree, n => n.props && n.props["data-rt-seat-list"] === "custom")[0];
+  assert.ok(customList, "custom seats have their own visible list outside the default group");
+  assert.ok(text(customList).includes("法务") && text(customList).includes("运维"), "custom seats stay visible");
+  assert.equal(find(customList, n => n.props && n.props["data-rt-card"] && ["proposal", "safety", "user", "challenge", "split", "cost"].includes(n.props["data-rt-card"])).length, 0, "no default seat leaks into the custom list");
   const summary = text(byAttr(tree, "data-rt-summary"));
   assert.ok(summary.includes("已选择 7 席参与下一轮圆桌") && summary.includes("自定义 1 席"), summary);
   // enabled custom
@@ -136,7 +150,9 @@ test("custom seats: tags, checked/enabled checkboxes, status, remove buttons wit
   assert.ok(removeOf(tree, off.id));
   for (const [id] of DEF) assert.equal(removeOf(tree, id), undefined, "default " + id + " has no remove button");
   const customCard = text(find(tree, n => n.props && n.props["data-rt-card"] === legal.id)[0]);
-  assert.ok(customCard.includes("自定义")); assert.ok(customCard.includes("自定义席位 · 角度：合规边界")); assert.ok(customCard.includes("提示词："));
+  assert.ok(customCard.includes("自定义")); assert.ok(!customCard.includes("提示词：") && !customCard.includes("只从本席"), "prompt folded out of the visible seat card");
+  const rtNotes = find(tree, n => n.props && n.props["data-prw-rt-notes"] === "true")[0];
+  assert.ok(text(rtNotes).includes("合规边界") && text(rtNotes).includes("提示词："), "custom seat angle/prompt available in folded notes");
   // default onChange attempt never triggers our toggle handler (fixed)
   checkOf(tree, "proposal").props.onChange({ target: { checked: false } });
   assert.equal(calls.length, 3, "default seat toggle is ignored");
@@ -257,13 +273,16 @@ test("read-only child view, busy, notice/error/form messages and honest unavaila
   assert.equal(cardIds(bad).length, 0, "unavailable view shows no fake seats");
 });
 
-test("static source: 5-tab order incl 圆桌, real endpoints, no old names / demo data / demo controls / new timers", () => {
-  assert.deepEqual(T.TABS.map(t => t.label), ["项目进度", "圆桌", "证据池", "设置", "留言板"]);
-  assert.equal(T.TABS.map(t => t.id).join(","), "project,roundtable,evidence,settings,board");
+test("static source: 4-tab order incl 圆桌 (no board), real endpoints, no old names / demo data / demo controls / new timers", () => {
+  assert.deepEqual(T.TABS.map(t => T.makeT("zh")(t.key)), ["项目进度", "圆桌", "证据池", "设置"]);
+  assert.deepEqual(T.TABS.map(t => T.makeT("en")(t.key)), ["Project progress", "Roundtable", "Evidence pool", "Settings"]);
+  assert.equal(T.TABS.map(t => t.id).join(","), "project,roundtable,evidence,settings");
+  assert.ok(!T.TABS.some(t => t.id === "board"), "board tab removed");
   for (const k of ["/api/prw-progress/roundtable-seats", "getSeats", "seatAction", "renderRoundtablePage"]) assert.ok(SOURCE.includes(k), "client.js uses " + k);
   assert.equal(typeof T.renderRoundtablePage, "function");
   assert.equal(T.RT_HOST_FALLBACK.name, "Lead");
-  assert.equal(T.SEAT_KIND_LABEL.proposal, "方案"); assert.equal(T.SEAT_KIND_LABEL.objection, "异议"); assert.equal(T.SEAT_KIND_LABEL.note, "说明");
+  assert.equal(T.makeT("zh")(T.SEAT_KIND_LABEL.proposal), "方案"); assert.equal(T.makeT("zh")(T.SEAT_KIND_LABEL.objection), "异议"); assert.equal(T.makeT("zh")(T.SEAT_KIND_LABEL.note), "说明");
+  assert.equal(T.makeT("en")(T.SEAT_KIND_LABEL.proposal), "Proposal"); assert.equal(T.makeT("en")(T.SEAT_KIND_LABEL.cost_question), "Cost review");
   // current UI source must not carry old seat names (comments included)
   const m = SOURCE.match(OLD_TERMS);
   assert.equal(m, null, "client.js contains old seat wording: " + (m ? m[0] : ""));

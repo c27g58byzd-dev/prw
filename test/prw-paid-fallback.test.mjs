@@ -145,11 +145,11 @@ test("resolveDispatch priority: manual pin > verified free > saved paid fallback
   assert.equal(dec.ok, true); assert.equal(dec.source, "paid_fallback"); assert.deepEqual(dec.route, R("lead-paid"));
   assert.equal(dec.verified, false); assert.equal(dec.paid, true); assert.equal(dec.paidFallback, true); assert.equal(dec.freePrw, true);
   v = h.ctrl.view(K);
-  assert.equal(v.state, "DEGRADED_FAST_WATCH"); assert.equal(v.paidFallback.active, true); assert.equal(v.paidFallback.label.includes("付费兜底（可能收费）"), true);
-  assert.ok(v.label.includes("付费兜底（可能收费）"));
+  assert.equal(v.state, "DEGRADED_FAST_WATCH"); assert.equal(v.paidFallback.active, true); assert.equal(v.paidFallback.label.includes("Paid fallback (may incur charges)"), true);
+  assert.ok(v.label.includes("Paid fallback (may incur charges)"));
   assert.equal(v.roles.PM.source, "paid_fallback"); assert.equal(v.roles.PM.verified, false); assert.equal(v.roles.PM.paidFallback, true);
   assert.deepEqual(v.roles.PM.effective, R("lead-paid"));
-  assert.ok(v.roles.PM.note.includes("付费兜底") && v.roles.PM.note.includes("可能收费"));
+  assert.ok(v.roles.PM.note.includes("Paid fallback") && v.roles.PM.note.includes("may incur charges"));
   assert.equal(v.verifiedRoutes.some(x => x.model === "lead-paid"), false, "paid route never enters verifiedRoutes");
   assert.ok(v.logs.some(l => l.event === "paid_fallback_dispatch" && l.detail.role === "PM" && l.detail.model === "lead-paid"));
   assert.ok(seenLogs.some(l => l.event === "paid_fallback_dispatch"));
@@ -170,7 +170,7 @@ test("full detection without qualified free or with partial coverage stays enabl
   let v = h.ctrl.view(K);
   assert.equal(v.state, "DEGRADED_FAST_WATCH"); assert.equal(v.enabled, true); assert.equal(v.lastError, null, "enabled degraded is not reported as failed enable");
   assert.equal(v.paidFallback.active, true); assert.equal(v.paidFallback.configured, true); assert.deepEqual(v.paidFallback.route, R("lead-paid"));
-  assert.equal(v.paidFallback.reason.code, "free_no_qualified_models"); assert.ok(v.paidFallback.reason.message.includes("没有合格免费模型"));
+  assert.equal(v.paidFallback.reason.code, "free_no_qualified_models"); assert.ok(v.paidFallback.reason.message.includes("no qualified free model"));
   assert.equal(v.paidFallback.reason.roles.length, 3);
   assert.equal(v.roles.PM.source, "paid_fallback"); assert.equal(v.roles.PM.verified, false); assert.deepEqual(v.roles.PM.effective, R("lead-paid"));
   assert.deepEqual(v.verifiedRoutes, []);
@@ -198,7 +198,7 @@ test("full detection without qualified free or with partial coverage stays enabl
   hc.ctrl.enable(K); await flush();
   v = hc.ctrl.view(K);
   assert.equal(v.state, "OFF"); assert.equal(v.enabled, false); assert.equal(v.lastError.code, "free_no_qualified_models");
-  assert.equal(v.paidFallback.state, "corrupt"); assert.equal(v.paidFallback.active, false); assert.ok(v.paidFallback.label.includes("损坏"));
+  assert.equal(v.paidFallback.state, "corrupt"); assert.equal(v.paidFallback.active, false); assert.ok(v.paidFallback.label.includes("corrupted"));
   assert.equal(sha(cf), ch, "corrupt snapshot never rewritten by detection/failure");
   assert.equal(hc.ctrl.resolveDispatch(K, "PM").source, "default");
 
@@ -215,7 +215,7 @@ test("DETECTING_FULL and VERIFYING_RECOVERY dispatch new auto roles via paid fal
   let v = h.ctrl.view(K);
   assert.equal(v.state, "DETECTING_FULL");
   assert.equal(v.roles.PM.source, "paid_fallback"); assert.equal(v.roles.PM.verified, false);
-  assert.ok(v.roles.PM.note.includes("付费兜底") && v.roles.PM.note.includes("可能收费"));
+  assert.ok(v.roles.PM.note.includes("Paid fallback") && v.roles.PM.note.includes("may incur charges"));
   assert.ok(!v.roles.PM.note.includes("暂被阻止"));
   const dec = h.ctrl.resolveDispatch(K, "PM");
   assert.equal(dec.ok, true); assert.equal(dec.source, "paid_fallback");
@@ -231,7 +231,7 @@ test("DETECTING_FULL and VERIFYING_RECOVERY dispatch new auto roles via paid fal
   hv.timers.find(t => t.ms === 300000 && !t.cleared).fn(); await flush(2);
   v = hv.ctrl.view(K);
   assert.equal(v.state, "VERIFYING_RECOVERY"); assert.equal(hv.calls.verify.length, 1); assert.equal(hv.calls.verify[0].model, "free-2");
-  assert.equal(v.roles.PM.source, "paid_fallback"); assert.ok(v.roles.PM.note.includes("付费兜底（可能收费）")); assert.ok(!v.roles.PM.note.includes("暂被阻止"));
+  assert.equal(v.roles.PM.source, "paid_fallback"); assert.ok(v.roles.PM.note.includes("Paid fallback (may incur charges)")); assert.ok(!v.roles.PM.note.includes("暂被阻止"));
   assert.equal(hv.ctrl.resolveDispatch(K, "PM").source, "paid_fallback", "new dispatch does not wait for recovery verification");
   dv.resolve({ ok: true, roles: ["PM"] }); await flush();
   v = hv.ctrl.view(K);
@@ -356,7 +356,7 @@ test("paid fallback failure is recorded honestly, never chains to another paid m
     const before = h.hash();
     assert.equal(h.ctrl.onChildFailure({ rootId: K, role: "PM", route: R("lead-paid"), errorClass: "timeout", httpStatus: 408 }), true);
     const v = h.ctrl.view(K);
-    assert.equal(v.paidFallback.lastFailure.role, "PM"); assert.equal(v.paidFallback.lastFailure.message, "付费兜底失败；不自动尝试其它付费模型");
+    assert.equal(v.paidFallback.lastFailure.role, "PM"); assert.equal(v.paidFallback.lastFailure.message, "Paid fallback failed; other paid models are not tried automatically");
     assert.equal(v.paidFallback.lastFailure.model, "lead-paid");
     assert.ok(v.logs.some(l => l.event === "paid_fallback_failed"));
     assert.equal(h.hash(), before, "failure never rewrites the saved paid route");
@@ -416,7 +416,7 @@ test("FREE_SILENT semantics preserved: non-qualified manual pin keeps DEGRADED e
   assert.ok(dec.reason.includes("allowedModels"));
   v = h2.ctrl.view(K);
   assert.equal(v.paidFallback.state, "ready"); assert.equal(v.paidFallback.available, false); assert.equal(v.paidFallback.active, false);
-  assert.ok(v.paidFallback.label.includes("不在实时 allowedModels"));
+  assert.ok(v.paidFallback.label.includes("not in live allowedModels"));
   assert.equal(h2.hash(), hash2);
   // new controller (restart) reuses the same persisted snapshot; free stays OFF until user enables again; Lead route change does not rewrite
   h2.setCurrentRoute(R("lead-next"));
@@ -553,7 +553,7 @@ test("Host API: GET models/free-prw expose paidFallback; set-paid-fallback requi
   assert.equal(r.body.state, "DEGRADED_FAST_WATCH"); assert.equal(r.body.enabled, true); assert.equal(r.body.lastError, null);
   assert.equal(r.body.paidFallback.active, true); assert.equal(r.body.paidFallback.state, "ready"); assert.equal(r.body.paidFallback.reason.code, "free_no_qualified_models");
   assert.equal(r.body.roles.PM.source, "paid_fallback"); assert.equal(r.body.roles.PM.verified, false); assert.deepEqual(r.body.roles.PM.effective, R("lead-paid"));
-  assert.ok(r.body.roles.PM.note.includes("付费兜底") && r.body.roles.PM.note.includes("可能收费"));
+  assert.ok(r.body.roles.PM.note.includes("Paid fallback") && r.body.roles.PM.note.includes("may incur charges"));
   assert.equal(r.body.verifiedRoutes.length, 0);
   assert.equal(e.statusFree(), true, "free run enabled mirror stays true (mixed state; not 'all free')");
   r = await e.request("GET", "/api/prw-progress/models?sessionId=sess-root");

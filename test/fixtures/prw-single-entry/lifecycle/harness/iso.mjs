@@ -13,9 +13,74 @@ export const WORKSPACE = path.resolve(HERE, "../../../../../..");
 // work/regression tree; PRW_QA_TASK_DIR can point it elsewhere. The legacy old-task id is NOT a default.
 export const TASK_DIR = process.env.PRW_QA_TASK_DIR || path.join(WORKSPACE, ".dsh", "tasks", "2026-12-27-daily-mode", "work", "regression");
 export const REPO_DIR = path.join(WORKSPACE, "dsh-pjw"); // local checkout directory name is unchanged (package name is dsh-prw)
+// Historical Windows desktop layout. Kept only on win32 and only when PRW_DSH_EXE is unset.
 export const DEFAULT_EXE = "C:\\Users\\Administrator\\AppData\\Local\\Programs\\DeepSeek Harness\\DeepSeek Harness.exe";
-export const DSH_EXE = process.env.PRW_DSH_EXE || DEFAULT_EXE;
-export const CLI_JS = path.join(path.dirname(DSH_EXE), "resources", "app.asar", "dsh", "node_modules", "@deepseek-ai", "dsh-desktop-host", "lib", "cli.js");
+const IS_WINDOWS = process.platform === "win32";
+
+function isFile(p) {
+  try { return fs.statSync(p).isFile(); } catch { return false; }
+}
+
+function resolveNodeExecutable(env = process.env) {
+  for (const candidate of [env.PRW_DSH_NODE, env.DSH_NODE_EXECUTABLE]) {
+    if (candidate && isFile(candidate)) return candidate;
+  }
+  return process.execPath;
+}
+
+/** Locate the @deepseek-ai/dsh package root on POSIX from explicit env or the `dsh` shim on PATH. */
+export function resolveDshInstallDir(env = process.env) {
+  for (const candidate of [env.PRW_DSH_INSTALL_DIR, env.DSH_INSTALL_DIR]) {
+    if (candidate && isFile(path.join(candidate, "lib", "bin.js"))) return path.resolve(candidate);
+  }
+  const pathEnv = env.PATH || env.Path || "";
+  for (const dir of pathEnv.split(path.delimiter)) {
+    if (!dir) continue;
+    const shim = path.join(dir, "dsh");
+    if (!isFile(shim)) continue;
+    let real;
+    try { real = fs.realpathSync(shim); } catch { continue; }
+    // npm/pnpm global shims point at <pkg>/lib/bin.js; only trust the real dsh package entry.
+    if (path.basename(real) !== "bin.js" || path.basename(path.dirname(real)) !== "lib") continue;
+    const pkgRoot = path.resolve(path.dirname(real), "..");
+    try {
+      const pkg = JSON.parse(fs.readFileSync(path.join(pkgRoot, "package.json"), "utf8"));
+      if (pkg.name === "@deepseek-ai/dsh") return pkgRoot;
+    } catch { /* not the package root: keep looking */ }
+  }
+  return null;
+}
+
+/**
+ * Resolve how to launch the DSH CLI for this platform.
+ * win32: desktop Electron executable + desktop-host CLI (`--expose-internals <cli.js>`, ELECTRON_RUN_AS_NODE=1).
+ * POSIX (Linux/fnOS): `node <install>/lib/bin.js --profile ...`; PRW_DSH_EXE may point at a CLI script/JS entry
+ * or an executable wrapper, and PRW_DSH_INSTALL_DIR/DSH_INSTALL_DIR or `dsh` on PATH locate the package.
+ */
+export function resolveDshLaunch(env = process.env) {
+  const override = env.PRW_DSH_EXE;
+  if (IS_WINDOWS) {
+    const exe = override || DEFAULT_EXE;
+    const cliJs = path.join(path.dirname(exe), "resources", "app.asar", "dsh", "node_modules", "@deepseek-ai", "dsh-desktop-host", "lib", "cli.js");
+    return { command: exe, prefixArgs: ["--expose-internals", cliJs], env: { ELECTRON_RUN_AS_NODE: "1" }, cliJs, installDir: null, override: Boolean(override), missing: false };
+  }
+  if (override) {
+    if (/\.(?:mjs|cjs|js)$/i.test(override)) {
+      return { command: resolveNodeExecutable(env), prefixArgs: [override], env: {}, cliJs: override, installDir: null, override: true, missing: false };
+    }
+    return { command: override, prefixArgs: [], env: {}, cliJs: null, installDir: null, override: true, missing: false };
+  }
+  const installDir = resolveDshInstallDir(env);
+  if (installDir) {
+    const cliJs = path.join(installDir, "lib", "bin.js");
+    return { command: resolveNodeExecutable(env), prefixArgs: [cliJs], env: {}, cliJs, installDir, override: false, missing: false };
+  }
+  return { command: resolveNodeExecutable(env), prefixArgs: [], env: {}, cliJs: null, installDir: null, override: false, missing: true };
+}
+
+const INITIAL_LAUNCH = resolveDshLaunch();
+export const DSH_EXE = INITIAL_LAUNCH.command;
+export const CLI_JS = INITIAL_LAUNCH.cliJs;
 
 export function sha256File(file) {
   // Lazy import keeps this helper usable from plain Node.
@@ -162,17 +227,25 @@ export function mockProviderOverlay({ provider = "spike-mock", baseURL, model = 
   return lines.join("\n");
 }
 
-/** Run the desktop-bundled dsh CLI under an isolated DSH_HOME. */
+/** Run the real DSH CLI under an isolated DSH_HOME (desktop exe on win32, node + lib/bin.js on POSIX). */
 export function runDsh({ home, profile = "spk", patch, args = [], extraEnv = {}, cwd = TASK_DIR, timeoutMs = 180000, stdinText } = {}) {
-  const cliArgs = ["--expose-internals", CLI_JS, "--profile", profile];
+  const launch = resolveDshLaunch();
+  if (launch.missing) {
+    return Promise.reject(new Error(
+      "No DSH CLI found: set PRW_DSH_EXE to the dsh executable or PRW_DSH_INSTALL_DIR to the @deepseek-ai/dsh package root (or put dsh on PATH).",
+    ));
+  }
+  const cliArgs = [...launch.prefixArgs, "--profile", profile];
   if (patch) cliArgs.push("--patch", patch);
   cliArgs.push(...args);
   const env = { ...process.env };
   for (const key of ["DSH_PROFILE_DIR", "DSH_PROFILE", "DSH_SESSION_ID", "DSH_SHELL", "DSH_WEB_URL", "DSH_NODE_EXECUTABLE", "DSH_INSTALL_DIR", "DSH_HOME"]) delete env[key];
+  for (const key of Object.keys(env)) if (key.startsWith("PRW_DSH_")) delete env[key];
+  if (!IS_WINDOWS) delete env.ELECTRON_RUN_AS_NODE;
   Object.assign(env, {
     DSH_HOME: home,
-    ELECTRON_RUN_AS_NODE: "1",
     SPIKE_MOCK_API_KEY: "spike-dummy-key",
+    ...launch.env,
     ...extraEnv,
   });
   return new Promise((resolve, reject) => {
@@ -189,22 +262,44 @@ export function runDsh({ home, profile = "spk", patch, args = [], extraEnv = {},
     let fdsOpen = true;
     const closeFds = () => { if (!fdsOpen) return; fdsOpen = false; try { fs.closeSync(outFd); } catch { /* ignore */ } try { fs.closeSync(errFd); } catch { /* ignore */ } };
     const readLogs = () => { let o = ""; let e = ""; try { o = fs.readFileSync(outFile, "utf8"); } catch { /* ignore */ } try { e = fs.readFileSync(errFile, "utf8"); } catch { /* ignore */ } return { o, e }; };
-    const child = spawn(DSH_EXE, cliArgs, { cwd, env, stdio: ["ignore", outFd, errFd], windowsHide: true });
     let settled = false;
-    const timer = setTimeout(() => {
-      if (settled) return;
-      settled = true;
-      try { child.kill(); } catch { /* ignore */ }
-      setTimeout(() => { closeFds(); const { o, e } = readLogs(); resolve({ code: null, timedOut: true, stdout: o, stderr: e, argv: cliArgs }); }, 300);
-    }, timeoutMs);
-    child.on("error", (err) => { if (settled) return; settled = true; clearTimeout(timer); closeFds(); reject(err); });
-    child.on("close", (code, signal) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
+    let timedOut = false;
+    let timer = null;
+    let killTimer = null;
+    let giveUpTimer = null;
+    const cleanup = () => {
+      if (timer) clearTimeout(timer);
+      if (killTimer) clearTimeout(killTimer);
+      if (giveUpTimer) clearTimeout(giveUpTimer);
       closeFds();
+    };
+    const resolveOnce = (payload) => { if (settled) return; settled = true; cleanup(); resolve(payload); };
+    const rejectOnce = (err) => { if (settled) return; settled = true; cleanup(); reject(err); };
+    let child;
+    try {
+      child = spawn(launch.command, cliArgs, { cwd, env, stdio: ["ignore", outFd, errFd], windowsHide: true });
+    } catch (err) {
+      rejectOnce(err);
+      return;
+    }
+    timer = setTimeout(() => {
+      if (settled) return;
+      timedOut = true;
+      try { child.kill("SIGTERM"); } catch { /* already exited */ }
+      killTimer = setTimeout(() => { try { child.kill("SIGKILL"); } catch { /* already exited */ } }, 500);
+      killTimer.unref?.();
+      // Bounded fallback for a process that ignores even SIGKILL (should not happen); unref so it cannot hold the test loop.
+      giveUpTimer = setTimeout(() => {
+        const { o, e } = readLogs();
+        resolveOnce({ code: null, signal: null, timedOut: true, stdout: o, stderr: e, argv: cliArgs });
+      }, 5000);
+      giveUpTimer.unref?.();
+    }, timeoutMs);
+    timer.unref?.();
+    child.on("error", (err) => { rejectOnce(err); });
+    child.on("close", (code, signal) => {
       const { o, e } = readLogs();
-      resolve({ code, signal, stdout: o, stderr: e, argv: cliArgs });
+      resolveOnce({ code, signal, timedOut, stdout: o, stderr: e, argv: cliArgs });
     });
     if (stdinText !== undefined) { /* stdin is ignored in file-backed mode; no QA scenario passes stdin */ }
   });

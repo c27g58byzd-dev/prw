@@ -47,8 +47,11 @@ test("production roster exposes exactly one PRW preset (prw-lead) and an old prw
     resumedComposed: ev2.resumed?.[0]?.agent?.composed ?? null,
     realProfileUnchanged: realHashes.realProfile.aggregate === hashesAfter.realProfile.aggregate,
     installDirUnchanged: realHashes.installDir.aggregate === hashesAfter.installDir.aggregate,
+    realProfileFiles: hashesAfter.realProfile.files,
+    installDirFiles: hashesAfter.installDir.files,
+    hashTargetsPresent: hashesAfter.realProfile.files > 0 && hashesAfter.installDir.files > 0,
   };
-  a.ok = a.boot1ExitZero && a.boot2ExitZero && a.onlyPrwLead && a.noBroken && a.noInternalIds && a.oldRootCreated && a.oldRootCreatedWithLeadRole && a.oldRootResumed && a.resumedComposed === "prw-lead" && a.realProfileUnchanged && a.installDirUnchanged;
+  a.ok = a.boot1ExitZero && a.boot2ExitZero && a.onlyPrwLead && a.noBroken && a.noInternalIds && a.oldRootCreated && a.oldRootCreatedWithLeadRole && a.oldRootResumed && a.resumedComposed === "prw-lead" && a.realProfileUnchanged && a.installDirUnchanged && a.hashTargetsPresent;
   fs.writeFileSync(path.join(base, "assertions.json"), JSON.stringify({ at: new Date().toISOString(), assertion: a, roster, inventorySummary: (ev2.inventory ?? []).map((p) => ({ id: p.id, name: p.name, rows: (p.rows ?? []).length })) }, null, 2));
   await mock.close();
   assert.equal(r1.code, 0, `boot1 stderr=${r1.stderr.slice(-500)}`);
@@ -71,26 +74,66 @@ test("locale JSON files parse and have identical key sets; migration doc states 
 
 async function hashReal() {
   const out = {};
-  const home = process.env.USERPROFILE || "C:\\Users\\Administrator";
-  const targets = { realProfile: path.join(home, ".dsh", "profiles", "desktop"), installDir: "C:\\Users\\Administrator\\AppData\\Local\\Programs\\DeepSeek Harness" };
-  const crypto = await import("node:crypto");
+  const os = await import("node:os");
+  const home = process.env.HOME || process.env.USERPROFILE || os.homedir();
+  const dshHome = process.env.DSH_HOME || path.join(home, ".dsh");
+  const profilesDir = path.join(dshHome, "profiles");
+  let profileName = process.env.DSH_PROFILE || null;
+  if (!profileName) {
+    if (fs.existsSync(path.join(profilesDir, "desktop"))) profileName = "desktop";
+    else if (fs.existsSync(path.join(profilesDir, "fnos"))) profileName = "fnos";
+  }
+  // Real DSH installation: explicit env, then the `dsh` shim on PATH (npm global: <pkg>/lib/bin.js), then the old Windows path.
+  let installDir = process.env.PRW_DSH_INSTALL_DIR || process.env.DSH_INSTALL_DIR || null;
+  if (installDir && !fs.existsSync(path.join(installDir, "lib", "bin.js"))) installDir = null;
+  if (!installDir) {
+    for (const dir of (process.env.PATH || "").split(path.delimiter)) {
+      if (!dir) continue;
+      try {
+        const real = fs.realpathSync(path.join(dir, "dsh"));
+        if (path.basename(real) !== "bin.js" || path.basename(path.dirname(real)) !== "lib") continue;
+        const pkgRoot = path.resolve(path.dirname(real), "..");
+        try {
+          const pkg = JSON.parse(fs.readFileSync(path.join(pkgRoot, "package.json"), "utf8"));
+          if (pkg.name === "@deepseek-ai/dsh") { installDir = pkgRoot; break; }
+        } catch { /* not the dsh package root */ }
+      } catch { /* no dsh shim in this PATH entry */ }
+    }
+  }
+  if (!installDir && process.platform === "win32") installDir = "C:\\Users\\Administrator\\AppData\\Local\\Programs\\DeepSeek Harness";
+  const targets = {
+    realProfile: profileName ? path.join(profilesDir, profileName) : null,
+    installDir,
+  };
   for (const [key, root] of Object.entries(targets)) {
     const entries = [];
-    const walk = (dir) => {
-      let list; try { list = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
-      for (const ent of list) {
-        const full = path.join(dir, ent.name);
-        if (ent.isDirectory()) walk(full);
-        else if (ent.isFile()) {
-          let st; try { st = fs.statSync(full); } catch { continue; }
-          if (st.size > 600 * 1024 * 1024) continue;
-          entries.push(`${path.relative(root, full).replaceAll("\\", "/")}:${crypto.createHash("sha256").update(fs.readFileSync(full)).digest("hex")}`);
+    if (root && fs.existsSync(root)) {
+      const hashFile = (file) => {
+        const h = crypto.createHash("sha256");
+        const fd = fs.openSync(file, "r");
+        const buf = Buffer.alloc(1 << 20);
+        let n;
+        try {
+          while ((n = fs.readSync(fd, buf, 0, buf.length, null)) > 0) h.update(buf.subarray(0, n));
+        } finally { fs.closeSync(fd); }
+        return h.digest("hex");
+      };
+      const walk = (dir) => {
+        let list; try { list = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+        for (const ent of list) {
+          const full = path.join(dir, ent.name);
+          if (ent.isDirectory()) walk(full);
+          else if (ent.isFile()) {
+            let st; try { st = fs.statSync(full); } catch { continue; }
+            if (st.size > 600 * 1024 * 1024) continue;
+            try { entries.push(`${path.relative(root, full).replaceAll("\\", "/")}:${hashFile(full)}`); } catch { /* unreadable file: skip */ }
+          }
         }
-      }
-    };
-    walk(root);
-    entries.sort();
-    out[key] = { files: entries.length, aggregate: crypto.createHash("sha256").update(entries.join("\n")).digest("hex") };
+      };
+      walk(root);
+      entries.sort();
+    }
+    out[key] = { files: entries.length, aggregate: crypto.createHash("sha256").update(entries.join("\n")).digest("hex"), exists: Boolean(root && fs.existsSync(root)) };
   }
   return out;
 }

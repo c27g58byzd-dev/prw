@@ -1,6 +1,6 @@
 {
   "name": "dsh-prw",
-  "version": "0.5.1",
+  "version": "0.6.0",
   "description": "PRW 是 DeepSeek Harness 的插件，给 AI 项目加一道把关流程：先把方向聊清楚，再动手，有人审查，进度看得见，断了能接。另带独立的日常模式（daily-mode）处理装软件、整理文件、写文档等小事。模型、API Key 和额度由你的 DSH 提供，插件不含；可能收费，不保证结果。",
   "type": "module",
   "license": "SEE LICENSE IN LICENSE",
@@ -68,13 +68,17 @@
     "templates",
     "test",
     "client.js",
-    "PREVIEW.md"
+    "PREVIEW.md",
+    "assets"
   ],
   "bin": {
     "prw-preflight": "bin/prw-preflight.mjs",
     "prw-progress": "bin/prw-progress.mjs",
     "prw-free-models": "bin/prw-free-models.mjs",
-    "prw-free-probe": "bin/prw-free-probe.mjs"
+    "prw-free-probe": "bin/prw-free-probe.mjs",
+    "prw-session-fresh": "bin/prw-session-fresh.mjs",
+    "prw-peak": "bin/prw-peak.mjs",
+    "prw-context-handoff": "bin/prw-context-handoff.mjs"
   },
   "scripts": {
     "test": "node --test test/*.test.mjs",

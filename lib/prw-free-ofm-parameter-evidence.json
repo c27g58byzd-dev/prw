@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "capturedAt": "2027-01-01T13:45:00Z",
+  "source": "OpenRouter public model catalog (https://openrouter.ai/api/v1/models), read-only, no credentials",
+  "notes": "Only models whose public catalog description explicitly states a total parameter count >= 100B are recorded. Missing evidence is never guessed; entries are evidence only, not proof of current free availability or tool support.",
+  "entries": {
+    "mimo-v2.6-flash-free": {
+      "parametersB": 309,
+      "publicModel": "xiaomi/mimo-v2.6-flash",
+      "url": "https://openrouter.ai/xiaomi/mimo-v2.6-flash",
+      "source": "openrouter-catalog-description",
+      "evidence": "Mixture-of-Experts architecture with 309B total parameters and 15B activated per token"
+    },
+    "nemotron-3.5-super-vl-free": {
+      "parametersB": 120,
+      "publicModel": "nvidia/nemotron-3.5-super-vl",
+      "url": "https://openrouter.ai/nvidia/nemotron-3.5-super-vl",
+      "source": "openrouter-catalog-description",
+      "evidence": "12B active parameters out of 120B total"
+    }
+  }
+}

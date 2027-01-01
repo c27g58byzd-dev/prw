@@ -7,15 +7,22 @@
 import fs from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
+import { fileURLToPath } from "node:url";
 import { listTaskProjects, readTaskProject, appendTaskLog, setFreePrw, writeReviewRules } from "./lib/prw-progress-api.mjs";
 import { isTimeoutFailure, createResumeLimiter, autoResumePrompt, isPrwAutoResumeAgent } from "./lib/prw-auto-resume.mjs";
+import {
+  peakHoursPath, readPeakState, evaluatePeak, evaluatePeakGate, resolveAgentRoute, setPeakAuto, recordPeakChoice,
+  consumePeakChoice, viewPeakStatus, PEAK_CHOICES,
+} from "./lib/prw-peak-hours.mjs";
 import { createRoleIdentityStore, defaultRoleIdentityFile } from "./lib/prw-role-identity.mjs";
 import { ROLE_TABLE } from "./lib/prw-role-table.mjs";
 import { installRoleRuntime, roleOfAgent } from "./lib/prw-role-runtime.mjs";
 import { installRoleToolkit } from "./lib/prw-delegate-tool.mjs";
 import { getSharedModelSelection, allowedRoutesFromCtx, isRouteAllowed, normalizeRoute, resolveLiveRoot, modelsView, MODEL_ROLES } from "./lib/prw-model-selection.mjs";
 import { createFreePrwController, getSharedFreePrw, setSharedFreePrw, FREE_ROLES } from "./lib/prw-free-prw.mjs";
+import { createDynamicProviderResolver, createLlmStreamProbe } from "./lib/prw-free-dynamic.mjs";
 import { installRouteObserver } from "./lib/prw-route-observer.mjs";
+import { loadProviderEnv, resolveCredential } from "./lib/prw-free-detector.mjs";
 import { readLog } from "./lib/prw-progress.mjs";
 import { resolveEvidence } from "./lib/prw-evidence.mjs";
 import { BoardStore } from "./lib/prw-board.mjs";
@@ -32,6 +39,7 @@ import { safeTaskId as safeRoundtableTaskId } from "./lib/prw-progress-api.mjs";
 import { readSeatsConfig, applySeatAction, writeSeatsConfigAtomic, seatsView } from "./lib/prw-roundtable-seats.mjs";
 import { readJsonFileCompat } from "./lib/prw-json-compat.mjs";
 import { createPaidFallbackStore } from "./lib/prw-paid-fallback.mjs";
+import { installContextHandoff, createHandoffHandlers, HANDOFF_DEFAULT_MAX_TITLE_BYTES } from "./lib/prw-context-handoff.mjs";
 
 export const name = "dsh-prw";
 // Needed by the preset-scope half (ctx.tools.register, ctx.subagents.startActivation). The host half
@@ -123,9 +131,12 @@ export function apply(ctx, config = {}) {
     requestTimeoutMs: config?.requestTimeoutMs, log: (m) => { try { ctx.logger?.warn?.(String(m)); } catch { /* ignore */ } },
   });
   try { if (typeof config?.onUploaderCreated === "function") config.onUploaderCreated(uploader); } catch { /* test hook only */ }
+  let autoResumeHandle = null;
   const autoAdvance = createAutoAdvanceController({
     ctx, stateFile: autoAdvanceStatePath(prwHome), isAllowed: consentOk,
     now: config?.now, setIntervalFn: config?.setIntervalFn, clearIntervalFn: config?.clearIntervalFn,
+    peakRouteOf: (agent) => peakRouteFor(agent),
+    onWatchdogInjected: (info) => { try { autoResumeHandle?.cancelPendingForRoot?.(info?.sessionId); } catch { /* ignore */ } },
     onWatchdogAnomaly: (a) => {
       try {
         const task = readBoundTasks(a.workspaceDir, a.sessionId).find(t => t.id === a.taskId);
@@ -134,7 +145,11 @@ export function apply(ctx, config = {}) {
     },
   });
   const intakeGate = installIntakeGate(ctx, { isAllowed: consentOk });
-  const autoResumeHandle = installAutoResume(ctx, { stateFile: autoAdvanceStatePath(prwHome), isAllowed: consentOk, now: config?.now });
+  autoResumeHandle = installAutoResume(ctx, {
+    stateFile: autoAdvanceStatePath(prwHome), isAllowed: consentOk, now: config?.now, prwHome,
+    peakRouteOf: (agent) => peakRouteFor(agent),
+    setTimeoutFn: config?.setTimeoutFn, clearTimeoutFn: config?.clearTimeoutFn,
+  });
 
   // Error observer: ALL presets / ALL agents (independent from auto-advance). Only consent + auto-upload gate it.
   const errorObserver = ctx.on("agent/error", (payload) => {
@@ -248,6 +263,63 @@ export function apply(ctx, config = {}) {
     } catch { /* ignore */ }
     return o && typeof o === "object" ? o : { route: null, at: null, source: null };
   };
+  // Read-only peak/valley route resolver: same sources as leadRouteForRoot (observer snapshot first, then model.current()).
+  // Unknown route returns null => callers treat it as non-peak and never false-pause.
+  const peakRouteFor = (agent) => {
+    let rootId = null; let rootAgent = null;
+    try {
+      rootAgent = ctx.subagents?.rootOf?.(agent) ?? ctx.get?.("subagents")?.rootOf?.(agent) ?? null;
+      rootId = rootAgent && typeof rootAgent.id === "string" ? rootAgent.id : null;
+    } catch { rootId = null; }
+    try {
+      if (rootId && agent?.id) {
+        const snap = freeObserver.snapshot(rootId);
+        if (agent.id === rootId) {
+          const lr = snap?.lead?.route;
+          if (lr && typeof lr.provider === "string" && lr.provider && typeof lr.model === "string" && lr.model) return { provider: lr.provider, model: lr.model };
+        } else {
+          for (const role of ["PM", "Review", "WH"]) {
+            const child = (snap?.children?.[role] ?? []).find(c => c && c.agentId === agent.id);
+            if (child?.assigned && typeof child.assigned.provider === "string" && child.assigned.provider && typeof child.assigned.model === "string" && child.assigned.model) return { provider: child.assigned.provider, model: child.assigned.model };
+            if (child?.route && typeof child.route.provider === "string" && child.route.provider && typeof child.route.model === "string" && child.route.model) return { provider: child.route.provider, model: child.route.model };
+          }
+        }
+      }
+    } catch { /* fall through to model.current() */ }
+    try { return resolveAgentRoute(agent); } catch { return null; }
+  };
+  // Context handoff ("上下文搬家"): auto-migrate PRW root sessions at safe boundaries when pressure reaches threshold.
+  // Listens only to agent/turn-stopping + agent/status; keeps the existing listener counts for error/disposed/created/pre-step.
+  let contextHandoff = null;
+  try {
+    const handoffMaxTitleBytes = Number.isInteger(config?.handoffMaxTitleBytes) && config.handoffMaxTitleBytes > 0 ? config.handoffMaxTitleBytes : HANDOFF_DEFAULT_MAX_TITLE_BYTES;
+    contextHandoff = installContextHandoff(ctx, {
+      prwHome,
+      now: () => { try { return typeof config?.now === "function" ? config.now() : Date.now(); } catch { return Date.now(); } },
+      isAllowed: consentOk,
+      log: (m) => { try { ctx.logger?.warn?.(String(m)); } catch { /* ignore */ } },
+      dshHome: config?.dshHome,
+      homeDir: config?.homeDir,
+      projcacheDir: config?.projcacheDir,
+      maxTitleBytes: handoffMaxTitleBytes,
+      credentialHints: config?.handoffCredentialHints ?? config?.credentialHints,
+      routeOf: (agent) => {
+        try {
+          const rootId = agent?.session?.header?.id ?? agent?.id ?? null;
+          const lead = leadRouteForRoot(rootId, agent);
+          if (lead?.route && lead.route.provider && lead.route.model) return { provider: lead.route.provider, model: lead.route.model };
+        } catch { /* ignore */ }
+        try {
+          const r = peakRouteFor(agent);
+          if (r && r.provider && r.model) return { provider: r.provider, model: r.model };
+        } catch { /* ignore */ }
+        return null;
+      },
+    });
+  } catch (error) {
+    try { ctx.logger?.warn?.(`[prw-handoff] install failed: ${error?.message ?? error}`); } catch { /* ignore */ }
+    contextHandoff = null;
+  }
   // Paid fallback is bound to the resolved PRW home (config.prwHome ?? defaultPrwHome), never a dangling module default.
   const paidFallbackFile = config?.paidFallbackFile ? String(config.paidFallbackFile) : path.join(prwHome, "paid-fallback.json");
   const paidFallback = createPaidFallbackStore({
@@ -273,15 +345,76 @@ export function apply(ctx, config = {}) {
       if (rec && rec.workspace && rec.taskId) setFreePrw(rec.workspace, rec.taskId, enabled === true);
     } catch { /* status mirror only; the in-memory plan is authoritative */ }
   };
+  // Dynamic (plugin-registered) providers via DSH ctx.llm (read-only listProviders/listModels + stream probe).
+  // Resolved lazily on every detection so providers registered later are discovered; failures degrade to static only.
+  const dshLlmOf = () => {
+    for (const c of [hostCtxRef, ctx]) {
+      try {
+        const svc = c?.llm ?? c?.get?.("llm") ?? null;
+        if (svc && typeof svc.listProviders === "function") return svc;
+      } catch { /* service not available on this context */ }
+    }
+    return null;
+  };
+  const dynamicProviderResolver = createDynamicProviderResolver({
+    getLlm: dshLlmOf,
+    dshHome: config?.dshHome ?? process.env.DSH_HOME ?? "",
+    fsImpl: fs,
+    now: () => { try { return typeof config?.now === "function" ? config.now() : Date.now(); } catch { return Date.now(); } },
+  });
+  const dynamicProviderEnv = async ({ staticEnv } = {}) => {
+    try { return await dynamicProviderResolver.resolve(staticEnv); }
+    catch {
+      return {
+        ...(staticEnv && typeof staticEnv === "object" ? staticEnv : { ok: false, providers: {}, error: "provider_env_unavailable" }),
+        dynamic: { status: "dynamic_unavailable", discovered: [], errors: [{ stage: "resolve", error: "resolve_failed" }] },
+      };
+    }
+  };
+  const dynamicStreamProbe = async (args) => {
+    try {
+      const probe = createLlmStreamProbe(dshLlmOf());
+      if (!probe) return { ok: false, status: 0, error: "dynamic_probe_unavailable" };
+      return await probe(args);
+    } catch { return { ok: false, status: 0, error: "provider_error" }; }
+  };
   freePrw = createFreePrwController({
     observer: freeObserver, allowedFn: freeAllowedFn,
     modelSelection: getSharedModelSelection(),
     paidFallback,
+    getDynamicProviderEnv: dynamicProviderEnv, dynamicProbe: dynamicStreamProbe,
     fetchImpl: config?.fetchImpl, now: config?.now,
     setIntervalFn: config?.setIntervalFn, clearIntervalFn: config?.clearIntervalFn,
     fastIntervalMs: config?.fastWatchIntervalMs, cooldownMs: config?.freeCooldownMs,
     providerEnv: config?.freeProviderEnv ?? null, providers: config?.providers ?? null,
     credentials: config?.credentials ?? null, env: config?.env ?? undefined, dshHome: config?.dshHome,
+    // Live getProviderEnv callback: on every enable/revalidate the controller clears envCache and re-reads
+    // the real-time provider source so newly added providers are discovered without restarting the plugin.
+    // Priority: profile YAML (llm-pi-ai.config.providers) → config.freeProviderEnv / config.providers / process.env
+    // (the latter handled by the detector's existing providerEnv fallback). Credentials are resolved from env/refs
+    // and never logged; only cfg/apiKeyEnv/baseURL/models are exposed in provider metadata.
+    getProviderEnv: (() => {
+      const dshHome = config?.dshHome;
+      const profile = process.env.DSH_PROFILE || "desktop";
+      return () => {
+        try {
+          const loaded = loadProviderEnv({ dshHome, profile, fsImpl: fs });
+          if (loaded.ok && loaded.providers && Object.keys(loaded.providers).length) {
+            const env = process.env;
+            const refs = loaded.refs ?? {};
+            const providers = {};
+            for (const [name, cc] of Object.entries(loaded.providers)) {
+              const cfg = { apiKeyEnv: cc.apiKeyEnv, baseURL: cc.baseURL, models: cc.models };
+              const credential = resolveCredential(cc.apiKeyEnv ?? "", { env, refs });
+              providers[name] = { cfg, credential };
+            }
+            return { ok: true, providers, error: null };
+          }
+        } catch { /* fall through to config/env fallback */ }
+        // Return null so the detector falls back to its existing providerEnv resolution (config/providerEnv/env).
+        return null;
+      };
+    })(),
     snapshotDir: config?.snapshotDir ?? path.join(prwHome, "free-prw", "snapshots"),
     timeoutMs: config?.detectTimeoutMs, smokeTimeoutMs: config?.smokeTimeoutMs,
     maxCandidates: config?.maxCandidates, maxVerified: config?.maxVerified, maxProbes: config?.maxProbes,
@@ -302,6 +435,7 @@ export function apply(ctx, config = {}) {
   ctx.effect?.(() => () => {
     try { roleRuntime.dispose(); } catch { /* ignore */ }
     try { autoAdvance.dispose(); } catch { /* ignore */ }
+    try { contextHandoff?.dispose(); } catch { /* ignore */ }
     try { intakeGate.dispose(); } catch { /* ignore */ }
     try { uploader.dispose(); } catch { /* ignore */ }
     try { freePrw.dispose(); } catch { /* ignore */ }
@@ -393,6 +527,31 @@ export function apply(ctx, config = {}) {
       try { ctx.logger?.warn?.(`[prw-compat] ${where} ${String(id).slice(0, 120)}: ${warnings.join("；").slice(0, 600)}`); } catch { /* ignore */ }
     };
 
+    // ---- static UI font (Noto Sans SC, SIL OFL 1.1; assets/fonts/OFL.txt) ----
+    // Public read-only asset served from the plugin package (resolved relative to this module, never the CWD):
+    // no consent gate, no body parsing, no API/store logic, no caller-supplied path (no traversal surface).
+    // GET/HEAD only; 404 when the asset is missing; immutable long cache (content-addressed by the bundled file name).
+    const FONT_ROUTE = "/api/prw-progress/fonts/noto-sans-sc.woff2";
+    const FONT_FILE = path.join(path.dirname(fileURLToPath(import.meta.url)), "assets", "fonts", "NotoSansSC-VF.woff2");
+    try {
+      disposers.push(server.register({
+        kind: "exact", path: FONT_ROUTE,
+        handler: async (req, res) => {
+          try {
+            if (req.method !== "GET" && req.method !== "HEAD") { res.writeHead(405, { allow: "GET, HEAD" }); res.end(); return; }
+            if (!guard(req, res)) return;
+            let data;
+            try { data = fs.readFileSync(FONT_FILE); }
+            catch { res.writeHead(404, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" }); res.end("not found"); return; }
+            res.writeHead(200, { "content-type": "font/woff2", "cache-control": "public, max-age=31536000, immutable", "content-length": String(data.length) });
+            if (req.method === "HEAD") res.end(); else res.end(data);
+          } catch {
+            try { res.writeHead(500, { "content-type": "text/plain; charset=utf-8" }); res.end("error"); } catch { /* ignore */ }
+          }
+        },
+      }));
+    } catch { /* font registration failure must never break the other routes */ }
+
     // ---- consent gate (only routes exempt from the gate) ----
     route("/api/prw-progress/consent", "GET", async () => ({ ok: true, ...consentView(prwHome) }), { skipConsent: true });
     route("/api/prw-progress/consent", "POST", async (body) => {
@@ -475,6 +634,71 @@ export function apply(ctx, config = {}) {
       const out = freePrw.enable(live.rootId, { taskId: id });
       return { ...out, writable: true, lead: leadRouteOf(live) };
     });
+    // ---- peak/valley hours: live PRW root can change auto/choice; child read-only; daily/non-PRW/unknown refused ----
+    const peakNowMs = () => { try { return typeof config?.now === "function" ? config.now() : Date.now(); } catch { return Date.now(); } };
+    const peakScope = (sessionId) => {
+      const ws = strictWorkspaceFor(sessionId);
+      if (!ws) throw withStatus("invalid or unknown session", 403);
+      const live = resolveLiveRoot(hostCtx, sessionId);
+      if (!live.ok) { const e = withStatus("live PRW root session not found", 403); e.code = "peak_scope_unavailable"; throw e; }
+      return { ws, live };
+    };
+    const peakRequireRoot = (sessionId) => {
+      const { ws, live } = peakScope(sessionId);
+      if (live.isChild || live.rootId !== sessionId) { const e = withStatus("only the live PRW root session can change peak hours", 403); e.code = "peak_scope_unavailable"; throw e; }
+      return { ws, live };
+    };
+    const peakRouteOfLive = (live) => {
+      try { const o = leadRouteForRoot(live.rootId, live.root ?? null); if (o?.route && o.route.provider && o.route.model) return o.route; } catch { /* ignore */ }
+      try { const r = peakRouteFor(live.root ?? rootAgentOf(live.rootId)); if (r?.provider && r?.model) return r; } catch { /* ignore */ }
+      return null;
+    };
+    const peakViewFor = (live) => {
+      const route = peakRouteOfLive(live);
+      return {
+        ok: true,
+        ...viewPeakStatus({ prwHome, now: new Date(peakNowMs()), provider: route?.provider ?? null, model: route?.model ?? null, rootId: live.rootId }),
+        writable: live.isChild !== true,
+        rootId: live.rootId,
+      };
+    };
+    route("/api/prw-progress/peak", "GET", async (_body, url) => {
+      const sessionId = url.searchParams.get("sessionId") ?? "";
+      const { live } = peakScope(sessionId);
+      return peakViewFor(live);
+    });
+    route("/api/prw-progress/peak", "POST", async (body) => {
+      const sessionId = typeof body.sessionId === "string" ? body.sessionId : "";
+      const { live } = peakRequireRoot(sessionId);
+      const action = typeof body.action === "string" ? body.action : "";
+      const now = peakNowMs();
+      if (action === "set-auto") {
+        if (typeof body.auto !== "boolean") throw exposed("auto must be boolean");
+        // Profile-level global switch (peak-hours.json auto); sessionId only scopes write authorization here.
+        setPeakAuto(prwHome, body.auto, { now });
+        return peakViewFor(live);
+      }
+      if (action === "choice") {
+        const choice = typeof body.choice === "string" ? body.choice : "";
+        if (!PEAK_CHOICES.includes(choice)) throw exposed("choice must be continue_once, continue_window or pause");
+        const state = readPeakState(prwHome);
+        if (state.status === "corrupt" || state.status === "unreadable") {
+          const e = new Error("peak-hours.json 损坏或无法读取，已回退默认配置；为避免覆盖损坏文件，本次未写入。请修复或删除后重试。");
+          e.expose = true; e.code = "peak_hours_corrupt"; e.statusCode = 409; throw e;
+        }
+        const route = peakRouteOfLive(live);
+        const ev = evaluatePeak(new Date(now), route?.provider ?? null, route?.model ?? null, state.config);
+        if (!ev.isPeak || !ev.windowKey) { const e = exposed("当前不在该会话模型的峰值时段，无法记录本时段选择", "peak_not_in_window"); e.statusCode = 400; throw e; }
+        recordPeakChoice(prwHome, live.rootId, choice, ev.windowKey, { now });
+        try { autoResumeHandle?.recheck?.(); } catch { /* ignore */ }
+        return peakViewFor(live);
+      }
+      throw exposed("action must be set-auto or choice");
+    });
+    // ---- context handoff: read view for live PRW root/child; settings + manual migration only for the live PRW root ----
+    const handoffApi = createHandoffHandlers({ hostCtx, prwHome, controller: contextHandoff, now: peakNowMs });
+    route("/api/prw-progress/handoff", "GET", async (_body, url) => handoffApi.getView(url.searchParams.get("sessionId") ?? ""));
+    route("/api/prw-progress/handoff", "POST", async (body) => handoffApi.post(body));
     route("/api/prw-progress/review-rules", "POST", async (body) => ({
       ok: true, reviewRules: writeReviewRules(workspaceDirFor(String(body.sessionId ?? "")), String(body.id ?? ""), body.rules),
     }));
@@ -659,43 +883,205 @@ function readLedgerSafe(file) {
   try { const r = readJsonFileCompat(file); const j = r.ok ? r.value : null; return { retiredCount: j && Array.isArray(j.retired) ? j.retired.length : 0 }; } catch { return { retiredCount: 0 }; }
 }
 
-/** Listen for a terminal request-timeout error and immediately queue a continuation turn.
+/** Listen for a terminal request-timeout error and queue a continuation turn.
  * Capped at 3 auto-resumes per 10 minutes per agent so a broken provider cannot tight-loop.
- * Gated by the merged auto-advance switch + consent at injection time (queued items are dropped when off). */
+ * Gated by consent + the merged auto-advance switch at injection time (queued items are dropped when off).
+ * Peak/valley gate: during a model peak window without a valid override, the continuation is NOT injected
+ * immediately; it stays pending with a one-shot timer for the next transition (plus a bounded recheck so
+ * mid-peak user choices/CLI writes are observed). Valley (or continue_window / first continue_once) resumes.
+ * Manual activity (agent/status running), watchdog injections and disposal cancel pending entries. */
 export function installAutoResume(ctx, options = {}) {
-  const limiter = createResumeLimiter();
-  const pending = new Set();
   const stateFile = options.stateFile ?? autoAdvanceStatePath();
+  const prwHome = options.prwHome ?? path.dirname(stateFile);
+  const now = typeof options.now === "function" ? options.now : () => Date.now();
+  const setTimeoutFn = typeof options.setTimeoutFn === "function" ? options.setTimeoutFn : setTimeout;
+  const clearTimeoutFn = typeof options.clearTimeoutFn === "function" ? options.clearTimeoutFn : clearTimeout;
+  const limiter = createResumeLimiter({ now });
+  const pending = new Map();
+  const PEAK_RECHECK_MS = 30_000;
+  let disposed = false;
   const isAllowed = typeof options.isAllowed === "function" ? options.isAllowed : () => true;
   const enabledNow = () => { try { return readAutoAdvanceState(stateFile).enabled === true; } catch { return false; } };
+
+  function rootIdOf(agent) {
+    try {
+      const r = ctx.subagents?.rootOf?.(agent) ?? ctx.get?.("subagents")?.rootOf?.(agent) ?? null;
+      if (r && typeof r.id === "string" && r.id) return r.id;
+    } catch { /* ignore */ }
+    const sid = agent?.session?.header?.id;
+    return typeof sid === "string" && sid ? sid : (typeof agent?.id === "string" && agent.id ? agent.id : null);
+  }
+  function routeOf(agent) {
+    try {
+      if (typeof options.peakRouteOf === "function") {
+        const r = options.peakRouteOf(agent);
+        if (r && typeof r.provider === "string" && r.provider && typeof r.model === "string" && r.model) return r;
+      }
+    } catch { /* ignore */ }
+    try { return resolveAgentRoute(agent); } catch { return null; }
+  }
+  function gateFor(agent, t) {
+    let cfg;
+    try { cfg = readPeakState(prwHome).config; } catch { return null; }
+    const route = routeOf(agent); const rootId = rootIdOf(agent);
+    try {
+      return evaluatePeakGate({ config: cfg, now: new Date(t), provider: route?.provider ?? null, model: route?.model ?? null, rootId });
+    } catch { return null; }
+  }
+  function clearEntryTimer(entry) {
+    if (entry && entry.timer !== null && entry.timer !== undefined) {
+      try { clearTimeoutFn(entry.timer); } catch { /* ignore */ }
+      entry.timer = null;
+    }
+  }
+  function removePending(agentId) {
+    const e = pending.get(agentId);
+    if (!e) return;
+    clearEntryTimer(e);
+    pending.delete(agentId);
+  }
+  function cancelPendingForAgent(agentId) { removePending(agentId); }
+  function cancelPendingForRoot(rootId) {
+    if (!rootId) return;
+    for (const [id, e] of [...pending.entries()]) {
+      if (e.rootId === rootId || id === rootId) removePending(id);
+    }
+  }
+  function injectResume(entry) {
+    try {
+      const reason = entry.reason;
+      entry.agent.followup({
+        id: randomUUID(),
+        role: "user",
+        source: { kind: "prw-auto-resume" },
+        content: [{ type: "text", text: autoResumePrompt(reason) }],
+      });
+    } catch { /* the agent may have been disposed between idle and followup */ }
+  }
+  function schedulePeak(entry, gate) {
+    if (disposed || pending.get(entry.agentId) !== entry || entry.firing) return;
+    clearEntryTimer(entry);
+    const t = now();
+    if (!isAllowed() || !enabledNow()) { removePending(entry.agentId); return; }
+    const g = gate ?? gateFor(entry.agent, t);
+    if (!g || !g.isPeak || g.decision === "allow") { fireEntry(entry, g); return; }
+    let delay = PEAK_RECHECK_MS;
+    try {
+      const nt = g.nextTransitionAt ? new Date(g.nextTransitionAt).getTime() : NaN;
+      if (Number.isFinite(nt) && nt > t) delay = Math.min(nt - t, PEAK_RECHECK_MS);
+    } catch { delay = PEAK_RECHECK_MS; }
+    if (!Number.isFinite(delay) || delay < 0) delay = PEAK_RECHECK_MS;
+    const timer = setTimeoutFn(() => {
+      entry.timer = null;
+      try { onPeakTimer(entry); } catch { /* ignore */ }
+    }, delay);
+    entry.timer = timer;
+    try { timer?.unref?.(); } catch { /* ignore */ }
+  }
+  function onPeakTimer(entry) {
+    if (disposed || pending.get(entry.agentId) !== entry) return;
+    if (!isAllowed() || !enabledNow()) { removePending(entry.agentId); return; }
+    const g = gateFor(entry.agent, now());
+    if (!g || !g.isPeak || g.decision === "allow") { fireEntry(entry, g); return; }
+    schedulePeak(entry, g);
+  }
+  function fireEntry(entry, gate) {
+    if (disposed || pending.get(entry.agentId) !== entry || entry.firing) return;
+    clearEntryTimer(entry);
+    const agent = entry.agent;
+    if (!agent) { pending.delete(entry.agentId); return; }
+    if (!isAllowed() || !enabledNow()) { pending.delete(entry.agentId); return; }
+    if (agent.status === "running") { pending.delete(entry.agentId); return; } // already resumed elsewhere
+    // Keep the limiter (3 per 10 minutes per agent): a peak pause itself never consumes it; only a real injection does.
+    if (!limiter.allow(entry.agentId)) { pending.delete(entry.agentId); return; }
+    if (gate && gate.reason === "continue_once" && gate.windowKey) {
+      try { consumePeakChoice(prwHome, entry.rootId, gate.windowKey, { now: now() }); } catch { /* ignore */ }
+    }
+    entry.firing = true;
+    Promise.resolve(agent.whenIdle()).then(() => {
+      if (disposed) return;
+      if (pending.get(entry.agentId) !== entry) return; // cancelled by manual activity/dispose while waiting for idle
+      pending.delete(entry.agentId);
+      if (!isAllowed() || !enabledNow()) return;
+      if (agent.status === "running") return;
+      injectResume(entry);
+    }).catch(() => { if (pending.get(entry.agentId) === entry) pending.delete(entry.agentId); });
+  }
+  function recheck() {
+    if (disposed) return;
+    for (const entry of [...pending.values()]) {
+      if (entry.kind !== "peak" || entry.firing) continue;
+      if (!isAllowed() || !enabledNow()) { removePending(entry.agentId); continue; }
+      const g = gateFor(entry.agent, now());
+      if (!g || !g.isPeak || g.decision === "allow") { clearEntryTimer(entry); fireEntry(entry, g); }
+      else if (entry.timer === null || entry.timer === undefined) schedulePeak(entry, g);
+    }
+  }
+
   const offError = ctx.on("agent/error", (payload) => {
     const agent = payload?.agent;
     if (!isAllowed()) return; // consent gate: no limiter/pending/whenIdle side effects before consent (or after decline)
     if (!agent || !isTimeoutFailure(payload.error)) return;
     // R1: only prw-lead Agents (root or PRW child) receive the PRW continuation prompt.
     if (!isPrwAutoResumeAgent(agent, ctx)) return;
-    if (pending.has(agent.id) || !limiter.allow(agent.id)) return;
-    pending.add(agent.id);
+    if (disposed) return;
+    if (!enabledNow()) return; // merged switch off: no new pending / no limiter consumption
+    if (pending.has(agent.id)) return; // idempotent while a resume (immediate or peak-pending) is already queued
+    const t = now();
+    const rootId = rootIdOf(agent);
+    const reason = payload.error?.message ?? payload.error?.code ?? "request timeout";
+    const gate = gateFor(agent, t);
+    if (gate && gate.isPeak && gate.decision !== "allow") {
+      // Peak + no valid continue override: wait for valley (or a mid-peak user choice). Do NOT consume the limiter.
+      const entry = { agentId: agent.id, agent, rootId, at: t, reason, kind: "peak", timer: null, firing: false, windowKey: gate.windowKey };
+      pending.set(agent.id, entry);
+      schedulePeak(entry, gate);
+      return;
+    }
+    if (!limiter.allow(agent.id)) return;
+    if (gate && gate.reason === "continue_once" && gate.windowKey) {
+      try { consumePeakChoice(prwHome, rootId, gate.windowKey, { now: t }); } catch { /* ignore */ }
+    }
+    const entry = { agentId: agent.id, agent, rootId, at: t, reason, kind: "immediate", timer: null, firing: true };
+    pending.set(agent.id, entry);
     Promise.resolve(agent.whenIdle()).then(() => {
+      if (disposed) return;
+      if (pending.get(agent.id) !== entry) return; // cancelled (manual resume/dispose) while waiting for idle
       pending.delete(agent.id);
       // Re-check consent + merged switch right before injecting: off => queued item is NOT injected.
       if (!isAllowed() || !enabledNow()) return;
-      try {
-        const reason = payload.error?.message ?? payload.error?.code ?? "request timeout";
-        agent.followup({
-          id: randomUUID(),
-          role: "user",
-          source: { kind: "prw-auto-resume" },
-          content: [{ type: "text", text: autoResumePrompt(reason) }],
-        });
-      } catch { /* the agent may have been disposed between idle and followup */ }
-    }).catch(() => pending.delete(agent.id));
+      injectResume(entry);
+    }).catch(() => { if (pending.get(agent.id) === entry) pending.delete(agent.id); });
   });
-  const offDisposed = ctx.on("agent/disposed", ({ agent }) => {
+  const offDisposed = ctx.on("agent/disposed", (payload) => {
+    const agent = payload?.agent;
     if (!agent?.id) return;
-    pending.delete(agent.id);
+    removePending(agent.id);
     limiter.reset(agent.id);
   });
-  ctx.effect(() => () => { pending.clear(); limiter.clear(); try { typeof offError === "function" && offError(); } catch { /* ignore */ } try { typeof offDisposed === "function" && offDisposed(); } catch { /* ignore */ } });
-  return { limiter, dispose() { pending.clear(); limiter.clear(); try { typeof offError === "function" && offError(); } catch { /* ignore */ } try { typeof offDisposed === "function" && offDisposed(); } catch { /* ignore */ } } };
+  // New activity (user message / watchdog injection / native resume) flips status to running:
+  // that is a manual resume, so a pending peak auto-resume must not inject a duplicate later.
+  const offStatus = ctx.on("agent/status", (payload) => {
+    try {
+      if (!payload || payload.status !== "running") return;
+      const a = payload.agent; if (!a?.id) return;
+      removePending(a.id);
+      const rid = rootIdOf(a);
+      if (rid && a.id === rid) cancelPendingForRoot(rid);
+    } catch { /* ignore */ }
+  });
+  function dispose() {
+    if (disposed) return;
+    disposed = true;
+    for (const e of pending.values()) clearEntryTimer(e);
+    pending.clear();
+    limiter.clear();
+    for (const off of [offError, offDisposed, offStatus]) { try { if (typeof off === "function") off(); } catch { /* ignore */ } }
+  }
+  ctx.effect(() => () => { try { dispose(); } catch { /* ignore */ } });
+  return {
+    limiter, dispose, recheck, cancelPendingForAgent, cancelPendingForRoot,
+    pendingCount: () => pending.size,
+    pendingSnapshot: () => [...pending.values()].map(e => ({ agentId: e.agentId, rootId: e.rootId, kind: e.kind, at: e.at, windowKey: e.windowKey ?? null })),
+  };
 }

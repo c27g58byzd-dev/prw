@@ -8,7 +8,11 @@ const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const read = (rel) => fs.readFileSync(path.join(REPO, rel), "utf8");
 const skill = read("skills/multiagent-pipeline/SKILL.md");
 const yaml = read("cordis.patch.yml");
-const agentsFile = path.join(process.env.USERPROFILE || process.env.HOME || "", ".dsh", "AGENTS.md");
+// DSH_HOME is already the .dsh-style directory (fnOS/Linux migration); fall back to the historical ~/.dsh layout.
+const homeDir = process.env.USERPROFILE || process.env.HOME || "";
+const agentsFile = process.env.DSH_HOME
+  ? path.join(process.env.DSH_HOME, "AGENTS.md")
+  : (homeDir ? path.join(homeDir, ".dsh", "AGENTS.md") : "");
 
 test("intake/go gate is written into the actually-loaded PRW persona, skill, roles and global AGENTS", async () => {
   for (const k of ["先与用户讨论澄清", "是否全新项目", "好 / 可以开始了 / 开搞", "不得开圆桌", "不得建 task", "不得派子代理", "建议用户新开会话", "条件式授权", "记录条件 + 完成证据", "不走 PRW、不套此门", "记 `intake` 条目"]) assert.ok(skill.includes(k), `skill has ${k}`);
@@ -23,7 +27,7 @@ test("intake/go gate is written into the actually-loaded PRW persona, skill, rol
     const needles = role === "wh" ? ["INTAKE/GO GATE", "explicit intake/go", "stop and report to Lead"] : ["INTAKE/GO GATE", "decision-log intake entry", "stop and report to Lead"];
     for (const k of needles) assert.ok(p.includes(k), `${role} role has ${k}`);
   }
-  if (process.env.USERPROFILE || process.env.HOME) {
+  if (agentsFile) {
     const a = fs.readFileSync(agentsFile, "utf8");
     for (const k of ["PRW 启动前 intake / go 确认门", "不得派子代理", "条件式授权", "daily-mode 不走 PRW"]) assert.ok(a.includes(k), `global AGENTS has ${k}`);
   }
@@ -38,7 +42,7 @@ test("demo-first rule is in skill/AGENTS/persona/lead role; non-UI backend stays
     const p = (await import(`../lib/prw-roles/${role}.mjs?demo-test=${Date.now()}`)).default.prompt;
     assert.ok(p.includes("UI DEMO-FIRST"), `${role} has demo-first`);
   }
-  if (process.env.USERPROFILE || process.env.HOME) {
+  if (agentsFile) {
     const agents = fs.readFileSync(agentsFile, "utf8");
     for (const k of ["UI 需求 demo-first", "停下等用户看和改", "非 UI 纯后端不受此限"]) assert.ok(agents.includes(k), `global AGENTS has ${k}`);
   }
@@ -52,7 +56,7 @@ test("watchdog instructions: plugin owns it, Lead must NOT schedule_create a wat
   assert.ok(yaml.includes("ordinary user schedules must never be touched") && /never call schedule_create\/schedule_edit/i.test(yaml), "persona covers watchdog ownership");
   const lead = (await import("../lib/prw-roles/lead.mjs")).default.prompt;
   for (const k of ["WATCHDOG", "never call schedule_create/schedule_edit", "explicit schedule id handover", "ordinary user schedules untouched"]) assert.ok(lead.includes(k), `lead role has ${k}`);
-  if (process.env.USERPROFILE || process.env.HOME) {
+  if (agentsFile) {
     const agents = fs.readFileSync(agentsFile, "utf8");
     for (const k of ["插件唯一管理", "Lead 不得为 PRW 看门狗调用 schedule_create/schedule_edit", "旧 Lead 自建看门狗只能由原创建者显式交出", "绝不动普通用户 Schedule"]) assert.ok(agents.includes(k), `global AGENTS has ${k}`);
   }
