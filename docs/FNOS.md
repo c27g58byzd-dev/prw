@@ -134,3 +134,18 @@ node --test test/daily-mode-timeout.test.mjs
 - 修复前：8 个集成测试文件（`daily-mode-isolated`、`daily-mode-timeout`、`prw-free-p2-lifecycle`、`prw-single-entry-compat/enforcement/lifecycle/negative/nested-wait`）均因 `spawn C:\Users\Administrator\...\DeepSeek Harness.exe ENOENT` 失败并挂起（25s 超时 exit=124）。
 - 修复后：上述 8 个文件全部通过（21 个测试，0 fail），compat 断言 `realProfileFiles=7111`、`installDirFiles=44187`、`realProfileUnchanged=true`、`installDirUnchanged=true`。
 - 全量：`node --test test/*.test.mjs` 的运行日志与退出码见任务目录 `work/evidence/full-test-after.log` 与 `full-test-after.exit`（与 PM-57 并行工作树状态对应）。
+
+## 附：在 fnOS 上发布 / 维护 npm 与 GitHub（2027-01-02 补充）
+
+- fnOS 本机已具备：`node v24.24.0`、`npm 11.21.3`、`pnpm`、`python3 3.11`、`git`、`curl`、`jq`；**没有 `gh` CLI**（发布脚本直接走 GitHub REST API，不需要 gh）。
+- GitHub 推送/反馈令牌（文件仅 `agent` 可读 `600`，不要打印/提交）：
+  - `$DSH_HOME/prw/release-push-token`：用于 GitHub main 发布推送，`PRW_PUSH_TOKEN_FILE=<该文件> PRW_PUSH_MESSAGE=... node <release/api-push-release.mjs>`；
+  - `$DSH_HOME/prw/feedback-token`：反馈上传与周报只读查询的默认候选（`defaultTokenProvider` 自动读取，无需额外 env）。
+- npm 发布认证：fnOS 当前 **没有 npm 认证**（`npm whoami --registry=https://registry.npmjs.org` → ENEEDAUTH）；历史上 npm 认证在 Windows 主机的 `%USERPROFILE%\.npmrc`（该主机可能离线）。在 fnOS 上首次配置需由用户本人完成（需要 2FA/登录，不由智能体代填）：
+  1. 在 fnOS 终端执行 `npm login --registry=https://registry.npmjs.org`（或由用户在个人 npm 账号生成 token 后仅写入 `~/.npmrc`，`chmod 600`，不要把 token 发到聊天/任务文件/仓库）；
+  2. 验证 `npm whoami --registry=https://registry.npmjs.org`；
+  3. 发布/补标签可直接在 fnOS 执行（无需 Windows/winpty）：
+     - `npm publish <tarball.tgz> --tag latest --access public --registry=https://registry.npmjs.org`
+     - `npm dist-tag add dsh-prw@0.6.0 beta --registry=https://registry.npmjs.org`
+- 发布打包：先暂存（`cp -p`）并移出 PM-24 四个未跟踪文件（`bin/prw-execution-plan.mjs`、`lib/prw-execution-plan.mjs`、`test/prw-execution-plan.test.mjs`、`execution-plan.json`），`npm pack` 后按原样恢复并用 sha256 核对；当前 0.6.0 发布包 167 files、8,833,966 bytes、shasum `ac55dfc22fdddc50ddb65cf3b405bfdcc74e5b86`。
+- 当前状态（2027-01-02）：`dsh-prw@0.6.0` 已发布 npm **latest=0.6.0**；**beta 仍为 0.5.1**，需 npm 认证后执行上面 `dist-tag add` 补齐。
